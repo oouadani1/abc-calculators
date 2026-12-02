@@ -1,0 +1,347 @@
+<!doctype html>
+<!--
+  Local dev / preview page only. NOT what gets pasted into ModX —
+  see ../dist/mgh-fare-chunk.html for the ModX-ready bundle.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MGH Fare Calculator (Dev Preview)</title>
+  <link rel="stylesheet" href="../shared/styles/fonts.css" />
+  <link rel="stylesheet" href="../shared/styles/base.css" />
+  <link rel="stylesheet" href="calculator.css" />
+  <style>
+    body { margin: 2rem; background: #EEF1F4; font-family: "IBM Plex Sans", sans-serif; }
+  </style>
+</head>
+<body>
+
+  <!-- ABC-CALC-HTML-START -->
+  <div class="abc-calc abc-farecalc abc-farecalc-bu" data-abc-farecalc-root>
+
+    <div class="abc-farecalc-title-row">
+      <h2 class="abc-title abc-farecalc-title">How much can I save with MGH's MBTA&nbsp;Benefits?</h2>
+      <div class="abc-farecalc-title-actions">
+        <button type="button" class="abc-farecalc-icon-btn" data-abc-reset-btn aria-label="Start over" title="Start over" style="display: none;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7" />
+            <path d="M3 4v5h5" />
+          </svg>
+        </button>
+        <div class="abc-farecalc-lightbulb-wrap">
+          <button type="button" class="abc-farecalc-lightbulb-btn" data-abc-bus-pilot-toggle aria-label="Did you know?" aria-expanded="false" aria-haspopup="true" style="display: none;">
+            <svg class="abc-farecalc-lightbulb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 18h6" />
+              <path d="M10 22h4" />
+              <path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2.3v1h6v-1c0-1.1.4-1.8 1-2.3A7 7 0 0 0 12 2z" />
+            </svg>
+          </button>
+
+          <div class="abc-callout abc-farecalc-bus-pilot-callout" data-abc-bus-pilot-callout style="display: none;">
+            <button type="button" class="abc-farecalc-bus-pilot-close" data-abc-bus-pilot-close aria-label="Close">&times;</button>
+            <div class="abc-farecalc-bus-pilot-callout-head">
+              <span class="abc-farecalc-bus-pilot-badge">Did you know?</span>
+              <span class="abc-farecalc-bus-pilot-days" data-abc-bus-pilot-days>0 days left</span>
+            </div>
+            <p>For 6 months, the MBTA Express Bus will now only cost $1.70 ($0.85 with reduced fare). Transfers will also be free for two-hours! <a href="https://www.mbta.com/FallFarePilots" target="_blank" rel="noopener">Details on MBTA's&nbsp;site</a>.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="abc-subtitle">Mass General Brigham provides a 50% monthly transit subsidy for regular staff. This calculator helps 55 Fruit Street staff compare that subsidy to the monthly cost of driving and parking nearby, or paying per ride.</p>
+
+    <div class="abc-farecalc-breadcrumb-row">
+      <div class="abc-farecalc-breadcrumb" data-abc-breadcrumb>
+        <div class="abc-farecalc-breadcrumb-track" data-abc-breadcrumb-track>
+          <div class="abc-farecalc-breadcrumb-line" aria-hidden="true"></div>
+          <div class="abc-farecalc-breadcrumb-chips" data-abc-breadcrumb-chips></div>
+          <div class="abc-farecalc-breadcrumb-bus" data-abc-breadcrumb-bus aria-hidden="true" style="left: 12px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 6v6" />
+              <path d="M15 6v6" />
+              <path d="M2 12h19.6" />
+              <path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3" />
+              <circle cx="7" cy="18" r="2" />
+              <path d="M9 18h5" />
+              <circle cx="16" cy="18" r="2" />
+            </svg>
+          </div>
+        </div>
+      </div>
+      <div class="abc-farecalc-estimate-wrap">
+        <p class="abc-farecalc-estimate-caption">Estimated Monthly Cost So Far</p>
+        <div class="abc-farecalc-estimate-bubble" data-abc-estimate-bubble>
+          <div class="abc-farecalc-estimate-highlight" data-abc-estimate-highlight aria-hidden="true"></div>
+          <div class="abc-farecalc-estimate-side" data-abc-estimate-side-1>
+            <span class="abc-farecalc-estimate-sublabel" data-abc-estimate-label-1>MGH Pass</span>
+            <span class="abc-farecalc-estimate-amt" data-abc-estimate-amt-1>$0</span>
+          </div>
+          <div class="abc-farecalc-estimate-side" data-abc-estimate-side-2>
+            <span class="abc-farecalc-estimate-sublabel" data-abc-estimate-label-2>Pay-per-ride</span>
+            <span class="abc-farecalc-estimate-amt" data-abc-estimate-amt-2>$0</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="abc-farecalc-grid">
+      <div class="abc-farecalc-field-group" data-abc-top-mode-field>
+        <p class="abc-question">How do you currently get to work?</p>
+        <div class="abc-input-row">
+          <div class="abc-field" style="flex-basis: 100%;">
+            <div class="abc-choice-grid">
+              <button type="button" class="abc-choice-button abc-active" data-abc-top-mode-select="pay-per-ride">I take transit</button>
+              <button type="button" class="abc-choice-button abc-farecalc-btn-drive" data-abc-top-mode-select="driving">I drive</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Driving: one flat garage picker — 55 Fruit Street is a single
+           site, so there's no campus split here the way BU's fork has
+           (Charles River vs Medical). Rates are the daily rate only for
+           this rough build (see MGH_PARKING_CONFIG's doc comment). -->
+      <div class="abc-farecalc-field-group" data-abc-drive-fields style="display: none;">
+        <p class="abc-question">Where do you usually park?</p>
+        <div class="abc-input-row">
+          <div class="abc-field" style="flex-basis: 100%;">
+            <div class="abc-choice-grid">
+              <button type="button" class="abc-choice-button abc-active" data-abc-garage-select="museum-of-science">Museum of Science Garage</button>
+              <button type="button" class="abc-choice-button" data-abc-garage-select="alcott">Alcott Parking Garage</button>
+              <button type="button" class="abc-choice-button" data-abc-garage-select="north-station">North Station Garage</button>
+              <button type="button" class="abc-choice-button" data-abc-garage-select="cambridgeside">Cambridgeside Galleria Garage</button>
+              <button type="button" class="abc-choice-button" data-abc-garage-select="boston-common">Boston Common Garage</button>
+              <button type="button" class="abc-choice-button" data-abc-garage-select="government-center">Government Center Garage</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="abc-farecalc-field-group" data-abc-trips-field>
+        <p class="abc-question" data-abc-trips-label>How many round-trips do you take per week?</p>
+        <div class="abc-input-row">
+          <div class="abc-field" style="flex-basis: 100%;">
+            <div class="abc-farecalc-stepper abc-farecalc-count-stepper" data-abc-trips-stepper>
+              <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-minus aria-label="Decrease by 1">&minus;</button>
+              <div class="abc-farecalc-stepper-value-wrap">
+                <input type="number" class="abc-farecalc-stepper-input" data-abc-stepper-value min="0" max="10" value="5" inputmode="numeric" aria-label="Round-trips per week" />
+              </div>
+              <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-plus aria-label="Increase by 1">+</button>
+            </div>
+            <p class="abc-field-hint" data-abc-trips-hint style="display: none;">Include all your round-trips, from daily commutes and workday errands to weekend travel.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="abc-farecalc-field-group" data-abc-mode-field>
+        <p class="abc-question" data-abc-mode-label>Which mode do you take?</p>
+        <div class="abc-input-row">
+          <div class="abc-field" style="flex-basis: 100%;">
+            <div class="abc-choice-grid abc-choice-grid-3">
+              <button type="button" class="abc-choice-button abc-farecalc-btn-subway abc-active" data-abc-mode-select="subway">Subway & Bus</button>
+              <button type="button" class="abc-choice-button abc-farecalc-btn-rail" data-abc-mode-select="rail">Commuter Rail<span class="abc-farecalc-promo-badge" data-abc-promo-badge style="display: none;">50% OFF</span></button>
+              <button type="button" class="abc-choice-button abc-farecalc-btn-ferry" data-abc-mode-select="ferry">Ferry (Hingham/Hull)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="abc-callout abc-farecalc-promo-callout" data-abc-promo-callout style="display: none;">
+        <div class="abc-farecalc-promo-callout-head">
+          <h4>Limited-time savings</h4>
+          <span class="abc-farecalc-promo-days" data-abc-promo-days>0 days left</span>
+        </div>
+        <p>
+          Commuter Rail monthly passes are <strong>50% off</strong> through November 30, 2026 (Zone 1A excluded, <a href="https://www.mbta.com/fares/commuter-rail-summer-promotions" target="_blank" rel="noopener">details on MBTA's&nbsp;site</a>), and MGB's 50% subsidy applies on top of that through Ask My HR; place your order by the 9th of the month so your pass is ready in time for the 1st.
+        </p>
+      </div>
+
+      <div class="abc-farecalc-field-group" data-abc-subway-tier-field>
+        <p class="abc-question">Which subway or bus pass do you want to compare?</p>
+        <div class="abc-input-row">
+          <div class="abc-field" style="flex-basis: 100%;">
+            <div class="abc-choice-grid">
+              <button type="button" class="abc-choice-button" data-abc-pass-tier-select="local-bus">Bus Pass</button>
+              <button type="button" class="abc-choice-button abc-active" data-abc-pass-tier-select="linkpass">LinkPass (Subway + Bus)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="abc-farecalc-field-group" data-abc-rail-zone-field style="display: none;">
+        <div class="abc-farecalc-question-row">
+          <p class="abc-question">Which station do you commute from?</p>
+          <div class="abc-farecalc-hint-wrap" data-abc-hint>
+            <button type="button" class="abc-farecalc-hint-btn" data-abc-hint-toggle aria-label="More info" aria-expanded="false" aria-haspopup="true"><span class="abc-farecalc-hint-icon">?</span></button>
+            <div class="abc-callout abc-farecalc-hint-popover" data-abc-hint-popover style="display: none;">
+              <button type="button" class="abc-farecalc-hint-close" data-abc-hint-close aria-label="Close">&times;</button>
+              <p>Not sure which station? <a href="https://cdn.mbta.com/sites/default/files/2021-03/2021-03-23-cr-fare-zones.pdf" target="_blank" rel="noopener">View the MBTA Commuter Rail Map</a>. This tool will automatically calculate your Zone.</p>
+            </div>
+          </div>
+        </div>
+        <div class="abc-input-row">
+          <div class="abc-field" style="flex-basis: 100%;">
+            <div class="abc-field-hint-wrap">
+              <div class="abc-farecalc-combobox">
+                <input class="abc-select abc-farecalc-station-input" id="abc-farecalc-station" type="text" role="combobox" aria-expanded="false" aria-controls="abc-farecalc-station-listbox" aria-autocomplete="list" data-abc-station-input placeholder="Start typing your station&hellip;" autocomplete="off" aria-label="Which station do you commute from?" />
+                <ul class="abc-farecalc-combobox-listbox" id="abc-farecalc-station-listbox" role="listbox" data-abc-station-listbox hidden></ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="abc-farecalc-field-group" data-abc-reduced-fare-field>
+        <div class="abc-input-row">
+          <div class="abc-field" style="flex-basis: 100%;">
+            <label class="abc-farecalc-checkbox">
+              <input type="checkbox" data-abc-reduced-fare-select />
+              <span class="abc-farecalc-checkbox-box" aria-hidden="true"></span>
+              <span class="abc-farecalc-checkbox-label">I qualify for a <a href="https://www.mbta.com/fares/reduced" target="_blank" rel="noopener">reduced fare pass</a> because I am over 65 or disabled.</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Screen-hidden, print-only: a plain-text recap of every answer
+         that led to the numbers below. -->
+    <div class="abc-farecalc-print-summary" data-abc-print-summary>
+      <h3>Your selections</h3>
+      <ul data-abc-print-summary-list></ul>
+    </div>
+
+    <div class="abc-cards abc-farecalc-cards">
+      <div class="abc-card" data-abc-card-ride data-abc-mode-card="transit">
+        <span class="abc-badge" data-abc-badge>Recommended for you</span>
+        <h3>Pay-Per-Ride</h3>
+
+        <details class="abc-details abc-farecalc-card-details" open>
+          <summary>See how we calculated this</summary>
+          <div class="abc-details-body">
+            <div class="abc-farecalc-line">
+              <span data-abc-ride-total-label>Total monthly cost</span>
+              <span data-abc-ride-total>$0.00</span>
+            </div>
+            <div class="abc-farecalc-line" data-abc-ride-reduced-row style="display: none;">
+              <span>Reduced Fare discount</span>
+              <span data-abc-ride-reduced-amt>-$0.00</span>
+            </div>
+          </div>
+        </details>
+        <div class="abc-farecalc-line abc-farecalc-line-final">
+          <span>Your estimated monthly cost</span>
+          <span data-abc-ride-final>$0.00</span>
+        </div>
+        <p class="abc-farecalc-savings-line" data-abc-savings-line style="display: none;">
+          You save <span data-abc-savings-amt>$0</span> a year versus <span data-abc-savings-vs>purchasing a monthly pass</span><span data-abc-savings-caveat></span>.
+        </p>
+      </div>
+
+      <div class="abc-card" data-abc-card-pass>
+        <span class="abc-badge" data-abc-badge>Recommended for you</span>
+        <h3>MGH-Subsidized MBTA Pass</h3>
+        <p class="abc-farecalc-card-subtitle" data-abc-pass-subtitle></p>
+
+        <details class="abc-details abc-farecalc-card-details" open>
+          <summary>See how we calculated this</summary>
+          <div class="abc-details-body">
+            <div class="abc-farecalc-line">
+              <span data-abc-pass-total-label>Total monthly cost</span>
+              <span data-abc-pass-total>$0.00</span>
+            </div>
+            <div class="abc-farecalc-line" data-abc-pass-reduced-row style="display: none;">
+              <span>Reduced Fare discount</span>
+              <span data-abc-pass-reduced-amt>-$0.00</span>
+            </div>
+            <div class="abc-farecalc-line abc-farecalc-line-promo" data-abc-pass-promo-row style="display: none;">
+              <span data-abc-pass-promo-label>Commuter Rail promo</span>
+              <span data-abc-pass-promo-amt>-$0.00</span>
+            </div>
+            <div class="abc-farecalc-line abc-farecalc-line-subsidy">
+              <span>MGB subsidy (50%)</span>
+              <span data-abc-pass-subsidy-amt>$0.00</span>
+            </div>
+          </div>
+        </details>
+        <div class="abc-farecalc-line abc-farecalc-line-final">
+          <span>Your estimated monthly cost</span>
+          <span data-abc-pass-final>$0.00</span>
+        </div>
+        <p class="abc-farecalc-savings-line" data-abc-savings-line style="display: none;">
+          You save <span data-abc-savings-amt>$0</span> a year versus <span data-abc-savings-vs>paying per ride</span><span data-abc-savings-caveat></span>. You can use the pass for personal trips on evenings and weekends.
+        </p>
+      </div>
+
+      <div class="abc-card abc-farecalc-drive-card" data-abc-mode-card="drive" style="display: none;">
+        <span class="abc-badge" data-abc-badge>Recommended for you</span>
+        <h3 data-abc-drive-label>Driving to Work</h3>
+        <ul class="abc-farecalc-line-notes" data-abc-drive-context-note></ul>
+        <details class="abc-details abc-farecalc-card-details" open>
+          <summary>See how we calculated this</summary>
+          <div class="abc-details-body">
+            <div class="abc-farecalc-line">
+              <span data-abc-drive-rate-label>Daily rate</span>
+              <span data-abc-drive-rate-amt>$0.00</span>
+            </div>
+          </div>
+        </details>
+        <div class="abc-farecalc-line abc-farecalc-line-final">
+          <span>Your estimated monthly cost</span>
+          <span data-abc-drive-total>$0.00</span>
+        </div>
+        <p class="abc-farecalc-savings-line" data-abc-savings-line style="display: none;">
+          You save <span data-abc-savings-amt>$0</span> a year versus <span data-abc-savings-vs>taking Subway & Bus</span><span data-abc-savings-caveat></span>.
+        </p>
+      </div>
+
+    </div>
+
+    <!-- No enroll-CTA buttons yet (2026-12 rough build) — Ask My HR is
+         presumed to be an internal portal with no public URL to link
+         to, unlike BU's public Edenred page. Plain-text reminder only;
+         revisit once MGH/MGB confirms how staff should actually enroll. -->
+    <p class="abc-farecalc-enroll-note" data-abc-enroll-note style="display: none;">
+      Enroll in or change your MGB transit benefit through Ask My HR by the 9th of the month for the following month.
+    </p>
+
+    <details class="abc-details" data-abc-assumptions-details style="display: none;">
+      <summary>Where we got these numbers</summary>
+      <div class="abc-details-body">
+        <ul class="abc-farecalc-assumptions">
+          <li>This is a rough first version of this tool, built to demo the core comparison — some features in this project's other calculators (MBTA station park-and-ride, Bluebikes, pre-tax savings) aren't modeled here yet, either because the matching MGH/MGB benefit hasn't been confirmed or because this build intentionally started simple. Treat this as a helpful estimate, not a guarantee.</li>
+          <li>Fares and rates are from mbta.com, checked 2026-10-01, and from MGH Parking Services (garage rates) and Mass General Brigham's transit benefit (both 2026-12). MGB covers a fixed 50% of the pass cost through Ask My HR for eligible staff. That rate isn't adjustable here because it isn't adjustable in the actual benefit. MGB's subsidy only applies to the Monthly Pass, not Pay-Per-Ride, which always shows the full MBTA price.</li>
+          <li>Round-trips per week can model any pattern (weekend-only, midday-only, more than 5 round-trips, an odd one-way errand counted as its own round-trip), not just a standard weekday commute.</li>
+          <li>Monthly totals convert a weekly number using 4.33 weeks per month (52 weeks a year &divide; 12). Pay-Per-Ride's total is your one-way fare &times; (round-trips &times; 2 one-way rides) &times; 4.33; Monthly Pass is simply MBTA's current sticker price. Reduced Fare and the Commuter Rail promo each use their own price schedule, broken out as their own line.</li>
+          <li>Commuter Rail Pay-Per-Ride also adds a one-way Subway &amp; Bus fare per trip, since a CR Monthly Pass includes unlimited subway/bus system-wide but paying per ride on CR doesn't. The only exception is the Framingham/Worcester Line (Worcester through Lansdowne/Boston Landing), whose riders can reach downtown Boston directly without a subway/bus transfer.</li>
+          <li>Ferry is limited to the Hingham/Hull route for now — MGB's own benefit email names only "the Hingham boat pass" as a subsidized product. Other MBTA ferry routes may be added once MGH confirms whether they should be.</li>
+          <li>Driving estimates use each garage's posted daily employee rate &times; the number of days a week you enter, paid directly to the garage rather than through a payroll deduction — so unlike this project's BU calculator, no pre-tax savings are shown here.</li>
+          <li>Every dollar amount on this page is rounded to the nearest whole dollar for readability. The math underneath is exact; rounding only changes what's displayed, not what's calculated.</li>
+        </ul>
+      </div>
+    </details>
+
+    <div class="abc-farecalc-wizard-nav" data-abc-wizard-nav>
+      <button type="button" class="abc-farecalc-nav-btn abc-farecalc-nav-back" data-abc-back-btn style="display: none;">&larr; Back</button>
+      <button type="button" class="abc-farecalc-nav-btn abc-farecalc-nav-continue" data-abc-continue-btn style="display: none;">Continue &rarr;</button>
+      <button type="button" class="abc-farecalc-nav-btn abc-farecalc-nav-back abc-farecalc-nav-print" data-abc-print-btn style="display: none;" aria-label="Print your estimate" title="Print your estimate">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 9V3h12v6" />
+          <rect x="4" y="9" width="16" height="8" rx="1.5" />
+          <path d="M6 14h12v7H6z" />
+        </svg>
+        <span>Print</span>
+      </button>
+    </div>
+
+    <div class="abc-farecalc-footer">
+      <p class="abc-farecalc-credit-line">Built by <a href="https://abctma.com" target="_blank" rel="noopener" class="abc-farecalc-credit-link"><strong>A Better City</strong></a> | December 2026</p>
+    </div>
+  </div>
+  <!-- ABC-CALC-HTML-END -->
+
+  <script src="../shared/utils/format.js"></script>
+  <script src="calculator.js"></script>
+</body>
+</html>

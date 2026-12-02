@@ -1,0 +1,1312 @@
+/* ============================================================
+   MGH Fare Calculator
+   Rough first build for Massachusetts General Hospital (55 Fruit
+   Street) staff, forked from bu-fare-calculator's own architecture
+   (2026-12). Split into four sections: CONFIG, STATIONS, CALC LOGIC,
+   UI/RENDER. Depends on shared/utils/format.js being loaded first.
+
+   Fork note: this is a ROUGH v1, not feature-complete — built to have
+   something real to demo, then refined. Deliberately cut from BU's
+   version, pending real data or a later decision:
+     - No MBTA station park-and-ride question (Subway & Bus/Commuter
+       Rail/Ferry) — BU's version of this feature relies on BU's own
+       confirmed 50% parking subsidy at MBTA stations, which hasn't
+       been confirmed as an MGB benefit. Omitted rather than guessed.
+     - No Bluebikes add-on — no confirmed MGH/MGB-discounted rate.
+     - No pre-tax savings line on either card — BU's pre-tax figure
+       relies on Carl Larson's explicit confirmation that BU's payroll
+       deduction is pre-tax; no equivalent confirmation exists yet for
+       MGB's transit subsidy OR for these external garages (which are
+       commercial garages with employee rates, not an MGB payroll
+       deduction the way BU's on-campus permits are).
+     - Ferry limited to the Hingham/Hull route only, per MGB's own
+       benefit email ("the Hingham boat pass") and the user's explicit
+       "start with Hingham/Hull first" call — not all 4 MBTA ferry
+       routes BU's version offers.
+     - One site (55 Fruit Street), not two campuses — so "Driving"
+       goes straight to "which garage," no campus split like BU's
+       Charles River/Medical.
+     - No enroll-CTA buttons yet (MGB's enrollment platform, Ask My
+       HR, is presumably an internal portal with no public URL to
+       link to) — just a plain-text reminder of the deadline instead.
+   ============================================================ */
+
+/* ------------------------------------------------------------
+   1. CONFIG
+   ------------------------------------------------------------ */
+const MGH_CONFIG = {
+  fareSource: {
+    url: "https://www.mbta.com/fares",
+    lastVerified: "2026-10-01",
+    note:
+      "Fare data reused from this project's BU fare calculator, which " +
+      "confirmed Local Bus/LinkPass prices against mbta.com/fares/bus-fares " +
+      "and mbta.com/fares/subway-fares, Commuter Rail and ferry prices " +
+      "against mbta.com and the user's own verified dataset, and Reduced " +
+      "Fare one-way prices for every CR zone (1-9 included). Reduced Fare " +
+      "MONTHLY pass prices for CR zones 1-9 are still ratio-extrapolated " +
+      "estimates (the one field that dataset didn't cover) — verify " +
+      "against MBTA's official tariff before relying on those.",
+  },
+
+  // MGB (Mass General Brigham) covers a fixed 50% of the pass cost,
+  // administered through Ask My HR — confirmed via Rebecca Serino
+  // (MGH Lead Parking Services Coordinator) email, 2026-12. Subsidized
+  // products per that email: SR/TAP (Reduced Fare), local bus, LinkPass,
+  // inner/outer express bus, Commuter Rail zones 1-10, and the Hingham
+  // boat pass — matching this tool's own passOptions below (ferry
+  // limited to Hingham/Hull, see the fork note above). Enrolling in the
+  // transit subsidy and taking a payroll parking deduction are mutually
+  // exclusive (same email) — this tool models that the same way BU's
+  // does, as a straight either/or comparison, not an explicit rule.
+  subsidyPct: 50,
+
+  enrollment: {
+    platform: "Ask My HR",
+    // No public URL — presumed to be an internal, authenticated HR
+    // portal, unlike BU's public Edenred enrollment page. See the
+    // enroll-section markup in index.html for how this renders as
+    // plain text instead of a button/link.
+    note: "Enroll, modify, or cancel by the 9th of the month for the following month, through Ask My HR.",
+  },
+
+  analytics: {
+    endpoint: "https://airtable-calc-automation.oouadani.workers.dev/",
+  },
+
+  weeksPerMonth: 52 / 12,
+
+  tripsStep: 1,
+  tripsMax: Infinity,
+  driveTripsMax: 7, // a week only has 7 days to drive to work on
+  defaultTripsPerWeek: 5,
+
+  // Temporary Commuter Rail promo: system-wide MBTA fact, not MGB-
+  // specific — reused verbatim from BU's fork. `enabled: false`
+  // archives the whole feature without deleting it; see
+  // mbtaPromoIsActive() below.
+  promo: {
+    enabled: false,
+    discountPct: 50,
+    endDate: "2026-11-30",
+    excludeZoneIds: ["cr-zone-1a"],
+    infoUrl: "https://www.mbta.com/fares/commuter-rail-summer-promotions",
+  },
+
+  // MBTA's Express Bus fare pilot: also a system-wide MBTA fact, not
+  // MGB-specific — reused verbatim from BU's fork.
+  busPilot: {
+    enabled: true,
+    startDate: "2026-09-01",
+    endDate: "2027-03-01",
+    infoUrl: "https://www.mbta.com/FallFarePilots",
+  },
+
+  // Same MBTA fare data as BU's fork, minus 3 of its 4 ferry routes —
+  // MGB's subsidy email names only "the Hingham boat pass," and the
+  // user's own explicit call was to start with Hingham/Hull only and
+  // ask MGH which other routes (if any) should be added, on Friday.
+  passOptions: [
+    { id: "local-bus", label: "Bus Pass", group: "subway", oneWayFare: 1.70, monthlyPrice: 55.00, reducedOneWayFare: 0.85, reducedMonthlyPrice: 30.00 },
+    { id: "linkpass", label: "LinkPass (Subway + Bus)", group: "subway", oneWayFare: 2.40, monthlyPrice: 90.00, reducedOneWayFare: 1.10, reducedMonthlyPrice: 30.00 },
+    { id: "cr-zone-1a", label: "Zone 1A", group: "rail", oneWayFare: 2.40, monthlyPrice: 90.00, reducedOneWayFare: 1.10, reducedMonthlyPrice: 30.00 },
+    { id: "cr-zone-1", label: "Zone 1", group: "rail", oneWayFare: 6.50, monthlyPrice: 214.00, reducedOneWayFare: 3.25, reducedMonthlyPrice: 105.00 },
+    { id: "cr-zone-2", label: "Zone 2", group: "rail", oneWayFare: 7.00, monthlyPrice: 232.00, reducedOneWayFare: 3.50, reducedMonthlyPrice: 114.00 },
+    { id: "cr-zone-3", label: "Zone 3", group: "rail", oneWayFare: 8.00, monthlyPrice: 261.00, reducedOneWayFare: 4.00, reducedMonthlyPrice: 128.00 },
+    { id: "cr-zone-4", label: "Zone 4", group: "rail", oneWayFare: 8.75, monthlyPrice: 281.00, reducedOneWayFare: 4.25, reducedMonthlyPrice: 138.00 },
+    { id: "cr-zone-5", label: "Zone 5", group: "rail", oneWayFare: 9.75, monthlyPrice: 311.00, reducedOneWayFare: 4.75, reducedMonthlyPrice: 153.00 },
+    { id: "cr-zone-6", label: "Zone 6", group: "rail", oneWayFare: 10.50, monthlyPrice: 340.00, reducedOneWayFare: 5.25, reducedMonthlyPrice: 167.00 },
+    { id: "cr-zone-7", label: "Zone 7", group: "rail", oneWayFare: 11.00, monthlyPrice: 360.00, reducedOneWayFare: 5.50, reducedMonthlyPrice: 177.00 },
+    { id: "cr-zone-8", label: "Zone 8", group: "rail", oneWayFare: 12.25, monthlyPrice: 388.00, reducedOneWayFare: 6.00, reducedMonthlyPrice: 190.00 },
+    { id: "cr-zone-9", label: "Zone 9", group: "rail", oneWayFare: 12.75, monthlyPrice: 406.00, reducedOneWayFare: 6.25, reducedMonthlyPrice: 199.00 },
+    { id: "cr-zone-10", label: "Zone 10", group: "rail", oneWayFare: 13.25, monthlyPrice: 426.00, reducedOneWayFare: 6.50, reducedMonthlyPrice: 209.00 },
+    { id: "ferry-hingham-hull", label: "Hingham/Hull Ferry", group: "ferry", oneWayFare: 9.75, monthlyPrice: 319.00, reducedOneWayFare: 4.85, reducedMonthlyPrice: 164.00 },
+  ],
+};
+
+/* 55 Fruit Street's own parking mix: 6 nearby commercial garages with
+ * MGH-employee rates, per Rebecca Serino (MGH Lead Parking Services
+ * Coordinator) email, 2026-12. Rough v1 — daily rate only, per the
+ * user's own explicit call ("start with the daily rate... see what
+ * lands for them" ahead of a Friday demo). Known simplifications,
+ * to revisit once MGH gives feedback:
+ *   - North Station Garage offers TWO programs in the source email
+ *     (credit-card-on-file at $25/day, or a $30/day Early Bird rate);
+ *     only the cheaper $25 option is modeled here for now.
+ *   - Alcott's $29 rate is specifically their Early Bird rate (the
+ *     only one the source email gave); modeled as "the daily rate"
+ *     for this rough build, not necessarily their only rate.
+ *   - preTax is false for all 6 — these are commercial garages with
+ *     a negotiated employee rate, not MGB's own payroll-deducted
+ *     permit system the way BU's on-campus FLEX permits are, so no
+ *     pre-tax savings claim is made (unlike BU's Driving card, which
+ *     has that confirmed). Revisit if MGB confirms otherwise. */
+const MGH_PARKING_CONFIG = {
+  locations: [
+    { id: "museum-of-science", label: "Museum of Science Garage", dailyRate: 23.00, preTax: false },
+    { id: "alcott", label: "Alcott Parking Garage", dailyRate: 29.00, preTax: false },
+    { id: "north-station", label: "North Station Garage", dailyRate: 25.00, preTax: false },
+    { id: "cambridgeside", label: "Cambridgeside Galleria Garage", dailyRate: 20.00, preTax: false },
+    { id: "boston-common", label: "Boston Common Garage", dailyRate: 26.00, preTax: false },
+    { id: "government-center", label: "Government Center Garage", dailyRate: 35.00, preTax: false },
+  ],
+};
+
+/* ------------------------------------------------------------
+   2. STATIONS
+   Same MBTA Commuter Rail station -> zone mapping BU's fork uses —
+   this is real, system-wide MBTA reference data, not BU-specific, so
+   it's reused verbatim rather than re-sourced. Only the station name ->
+   zone mapping is used here. "line: 'fw'" flags the Framingham/
+   Worcester Line, whose riders can reach downtown Boston directly
+   without a subway/bus transfer — see buCalcAll's doc comment in BU's
+   fork for the full explanation; this assumes a downtown Boston (South
+   Station/North Station-area) destination, which fits 55 Fruit Street
+   (adjacent to MGH's main campus) reasonably well.
+   ------------------------------------------------------------ */
+const MBTA_CR_STATIONS = [
+  { label: "Abington", zoneId: "cr-zone-4", parkingRate: 4.00 },
+  { label: "Anderson/Woburn", zoneId: "cr-zone-2", parkingRate: 4.00 },
+  { label: "Andover", zoneId: "cr-zone-5", parkingRate: 4.00 },
+  { label: "Ashland", zoneId: "cr-zone-6", parkingRate: 4.00, line: "fw" },
+  { label: "Attleboro", zoneId: "cr-zone-7", parkingRate: 5.00 },
+  { label: "Auburndale", zoneId: "cr-zone-2", parkingRate: 6.00, line: "fw" },
+  { label: "Ayer", zoneId: "cr-zone-8", parkingRate: 4.00 },
+  { label: "Back Bay", zoneId: "cr-zone-1a", parkingRate: null, line: "fw" },
+  { label: "Ballardvale", zoneId: "cr-zone-4", parkingRate: 4.00 },
+  { label: "Bellevue", zoneId: "cr-zone-1", parkingRate: 4.00 },
+  { label: "Belmont", zoneId: "cr-zone-1", parkingRate: 5.00 },
+  { label: "Beverly", zoneId: "cr-zone-4", parkingRate: 4.00 },
+  { label: "Beverly Farms", zoneId: "cr-zone-5", parkingRate: 0.00 },
+  { label: "Blue Hill Avenue", zoneId: "cr-zone-1a", parkingRate: null },
+  { label: "Boston Landing", zoneId: "cr-zone-1a", parkingRate: null, line: "fw" },
+  { label: "Bradford", zoneId: "cr-zone-7", parkingRate: 2.00 },
+  { label: "Braintree", zoneId: "cr-zone-2", parkingRate: 9.00 },
+  { label: "Brandeis/Roberts", zoneId: "cr-zone-2", parkingRate: 4.00 },
+  { label: "Bridgewater", zoneId: "cr-zone-6", parkingRate: 4.00 },
+  { label: "Brockton", zoneId: "cr-zone-4", parkingRate: 4.00 },
+  { label: "Campello", zoneId: "cr-zone-5", parkingRate: 2.00 },
+  { label: "Canton Center", zoneId: "cr-zone-3", parkingRate: 4.00 },
+  { label: "Canton Junction", zoneId: "cr-zone-3", parkingRate: 4.00 },
+  { label: "Chelsea", zoneId: "cr-zone-1a", parkingRate: null },
+  { label: "Church Street", zoneId: "cr-zone-8", parkingRate: null },
+  { label: "Cohasset", zoneId: "cr-zone-4", parkingRate: 2.00 },
+  { label: "Concord", zoneId: "cr-zone-5", parkingRate: 0.00 },
+  { label: "Dedham Corporate Center", zoneId: "cr-zone-2", parkingRate: 2.00 },
+  { label: "East Taunton", zoneId: "cr-zone-8", parkingRate: null },
+  { label: "East Weymouth", zoneId: "cr-zone-2", parkingRate: 6.00 },
+  { label: "Endicott", zoneId: "cr-zone-2", parkingRate: 0.00 },
+  { label: "Fairmount", zoneId: "cr-zone-1a", parkingRate: 4.00 },
+  { label: "Fall River Depot", zoneId: "cr-zone-8", parkingRate: null },
+  { label: "Fitchburg", zoneId: "cr-zone-8", parkingRate: 4.00 },
+  { label: "Forest Hills", zoneId: "cr-zone-1a", parkingRate: 9.00 },
+  { label: "Forge Park/495", zoneId: "cr-zone-6", parkingRate: 4.00 },
+  { label: "Four Corners/Geneva", zoneId: "cr-zone-1a", parkingRate: null },
+  { label: "Foxboro", zoneId: "cr-zone-4", parkingRate: null },
+  { label: "Framingham", zoneId: "cr-zone-5", parkingRate: 4.00, line: "fw" },
+  { label: "Franklin", zoneId: "cr-zone-6", parkingRate: 6.00 },
+  { label: "Freetown", zoneId: "cr-zone-8", parkingRate: null },
+  { label: "Gloucester", zoneId: "cr-zone-7", parkingRate: 2.00 },
+  { label: "Grafton", zoneId: "cr-zone-8", parkingRate: 4.00, line: "fw" },
+  { label: "Greenbush", zoneId: "cr-zone-6", parkingRate: 2.00 },
+  { label: "Greenwood", zoneId: "cr-zone-2", parkingRate: 2.00 },
+  { label: "Halifax", zoneId: "cr-zone-7", parkingRate: 2.00 },
+  { label: "Hamilton/Wenham", zoneId: "cr-zone-5", parkingRate: 4.00 },
+  { label: "Hanson", zoneId: "cr-zone-6", parkingRate: 4.00 },
+  { label: "Haverhill", zoneId: "cr-zone-7", parkingRate: 2.00 },
+  { label: "Hersey", zoneId: "cr-zone-2", parkingRate: 4.00 },
+  { label: "Highland", zoneId: "cr-zone-1", parkingRate: 4.00 },
+  { label: "Holbrook/Randolph", zoneId: "cr-zone-3", parkingRate: 4.00 },
+  { label: "Hyde Park", zoneId: "cr-zone-1", parkingRate: 4.00 },
+  { label: "Ipswich", zoneId: "cr-zone-6", parkingRate: 0.00 },
+  { label: "Islington", zoneId: "cr-zone-3", parkingRate: 4.00 },
+  { label: "JFK/UMass", zoneId: "cr-zone-1a", parkingRate: null },
+  { label: "Kendal Green", zoneId: "cr-zone-3", parkingRate: 0.00 },
+  { label: "Kingston", zoneId: "cr-zone-8", parkingRate: 4.00 },
+  { label: "Lansdowne", zoneId: "cr-zone-1a", parkingRate: null, line: "fw" },
+  { label: "Lawrence", zoneId: "cr-zone-6", parkingRate: 4.00 },
+  { label: "Lincoln", zoneId: "cr-zone-4", parkingRate: 5.00 },
+  { label: "Littleton/Route 495", zoneId: "cr-zone-7", parkingRate: 6.00 },
+  { label: "Lowell", zoneId: "cr-zone-6", parkingRate: 8.00 },
+  { label: "Lynn", zoneId: "cr-zone-2", parkingRate: 2.00 },
+  { label: "Malden Center", zoneId: "cr-zone-1a", parkingRate: 7.50 },
+  { label: "Manchester", zoneId: "cr-zone-6", parkingRate: 0.00 },
+  { label: "Mansfield", zoneId: "cr-zone-6", parkingRate: 3.00 },
+  { label: "Melrose Highlands", zoneId: "cr-zone-1", parkingRate: 5.00 },
+  { label: "Melrose/Cedar Park", zoneId: "cr-zone-1", parkingRate: 5.00 },
+  { label: "Middleborough", zoneId: "cr-zone-8", parkingRate: 4.00 },
+  { label: "Montello", zoneId: "cr-zone-4", parkingRate: 2.00 },
+  { label: "Montserrat", zoneId: "cr-zone-4", parkingRate: 4.00 },
+  { label: "Morton Street", zoneId: "cr-zone-1a", parkingRate: null },
+  { label: "Nantasket Junction", zoneId: "cr-zone-4", parkingRate: 2.00 },
+  { label: "Natick Center", zoneId: "cr-zone-4", parkingRate: 0.00, line: "fw" },
+  { label: "Needham Center", zoneId: "cr-zone-2", parkingRate: 0.00 },
+  { label: "Needham Heights", zoneId: "cr-zone-2", parkingRate: 4.00 },
+  { label: "Needham Junction", zoneId: "cr-zone-2", parkingRate: 6.00 },
+  { label: "New Bedford", zoneId: "cr-zone-8", parkingRate: null },
+  { label: "Newburyport", zoneId: "cr-zone-8", parkingRate: 4.00 },
+  { label: "Newmarket", zoneId: "cr-zone-1a", parkingRate: null },
+  { label: "Newtonville", zoneId: "cr-zone-1", parkingRate: null, line: "fw" },
+  { label: "Norfolk", zoneId: "cr-zone-5", parkingRate: 4.00 },
+  { label: "North Beverly", zoneId: "cr-zone-5", parkingRate: 4.00 },
+  { label: "North Billerica", zoneId: "cr-zone-5", parkingRate: 4.00 },
+  { label: "North Leominster", zoneId: "cr-zone-8", parkingRate: 4.00 },
+  { label: "North Scituate", zoneId: "cr-zone-5", parkingRate: 4.00 },
+  { label: "North Station", zoneId: "cr-zone-1a", parkingRate: 30.00 },
+  { label: "North Wilmington", zoneId: "cr-zone-3", parkingRate: 0.00 },
+  { label: "Norwood Central", zoneId: "cr-zone-3", parkingRate: 4.00 },
+  { label: "Norwood Depot", zoneId: "cr-zone-3", parkingRate: 2.00 },
+  { label: "Oak Grove", zoneId: "cr-zone-1a", parkingRate: 8.00 },
+  { label: "Pawtucket/Central Falls", zoneId: "cr-zone-8", parkingRate: 0.00 },
+  { label: "Porter", zoneId: "cr-zone-1a", parkingRate: null },
+  { label: "Providence", zoneId: "cr-zone-8", parkingRate: 0.00 },
+  { label: "Quincy Center", zoneId: "cr-zone-1", parkingRate: null },
+  { label: "Reading", zoneId: "cr-zone-2", parkingRate: 6.00 },
+  { label: "Readville", zoneId: "cr-zone-2", parkingRate: 2.00 },
+  { label: "River Works", zoneId: "cr-zone-2", parkingRate: null },
+  { label: "Rockport", zoneId: "cr-zone-8", parkingRate: 0.00 },
+  { label: "Roslindale Village", zoneId: "cr-zone-1", parkingRate: 4.00 },
+  { label: "Route 128", zoneId: "cr-zone-2", parkingRate: 7.00 },
+  { label: "Rowley", zoneId: "cr-zone-7", parkingRate: 2.00 },
+  { label: "Ruggles", zoneId: "cr-zone-1a", parkingRate: null },
+  { label: "Salem", zoneId: "cr-zone-3", parkingRate: 5.00 },
+  { label: "Sharon", zoneId: "cr-zone-4", parkingRate: 4.00 },
+  { label: "Shirley", zoneId: "cr-zone-8", parkingRate: 0.00 },
+  { label: "South Acton", zoneId: "cr-zone-6", parkingRate: 5.00 },
+  { label: "South Attleboro", zoneId: "cr-zone-7", parkingRate: 6.00 },
+  { label: "South Station", zoneId: "cr-zone-1a", parkingRate: 30.00, line: "fw" },
+  { label: "South Weymouth", zoneId: "cr-zone-3", parkingRate: 2.00 },
+  { label: "Southborough", zoneId: "cr-zone-6", parkingRate: 6.00, line: "fw" },
+  { label: "Stoughton", zoneId: "cr-zone-4", parkingRate: 4.00 },
+  { label: "Swampscott", zoneId: "cr-zone-3", parkingRate: 6.00 },
+  { label: "Talbot Avenue", zoneId: "cr-zone-1a", parkingRate: null },
+  { label: "TF Green Airport", zoneId: "cr-zone-9", parkingRate: 5.00 },
+  { label: "Uphams Corner", zoneId: "cr-zone-1a", parkingRate: 0.00 },
+  { label: "Wachusett", zoneId: "cr-zone-8", parkingRate: 4.00 },
+  { label: "Wakefield", zoneId: "cr-zone-2", parkingRate: 6.00 },
+  { label: "Walpole", zoneId: "cr-zone-4", parkingRate: 4.00 },
+  { label: "Waltham", zoneId: "cr-zone-2", parkingRate: 6.00 },
+  { label: "Waverley", zoneId: "cr-zone-1", parkingRate: null },
+  { label: "Wedgemere", zoneId: "cr-zone-1", parkingRate: 5.00 },
+  { label: "Wellesley Farms", zoneId: "cr-zone-3", parkingRate: 6.00, line: "fw" },
+  { label: "Wellesley Hills", zoneId: "cr-zone-3", parkingRate: 6.00, line: "fw" },
+  { label: "Wellesley Square", zoneId: "cr-zone-3", parkingRate: 6.00, line: "fw" },
+  { label: "West Concord", zoneId: "cr-zone-5", parkingRate: 5.00 },
+  { label: "West Gloucester", zoneId: "cr-zone-7", parkingRate: 2.00 },
+  { label: "West Hingham", zoneId: "cr-zone-3", parkingRate: 4.00 },
+  { label: "West Medford", zoneId: "cr-zone-1a", parkingRate: 5.00 },
+  { label: "West Natick", zoneId: "cr-zone-4", parkingRate: 6.00, line: "fw" },
+  { label: "West Newton", zoneId: "cr-zone-2", parkingRate: 4.00, line: "fw" },
+  { label: "West Roxbury", zoneId: "cr-zone-1", parkingRate: 6.00 },
+  { label: "Westborough", zoneId: "cr-zone-7", parkingRate: 6.00, line: "fw" },
+  { label: "Weymouth Landing/East Braintree", zoneId: "cr-zone-2", parkingRate: 4.00 },
+  { label: "Whitman", zoneId: "cr-zone-5", parkingRate: 6.00 },
+  { label: "Wickford Junction", zoneId: "cr-zone-10", parkingRate: 0.00 },
+  { label: "Wilmington", zoneId: "cr-zone-3", parkingRate: 6.00 },
+  { label: "Winchester Center", zoneId: "cr-zone-1", parkingRate: null },
+  { label: "Windsor Gardens", zoneId: "cr-zone-4", parkingRate: null },
+  { label: "Worcester", zoneId: "cr-zone-8", parkingRate: 15.00, line: "fw" },
+  { label: "Wyoming Hill", zoneId: "cr-zone-1", parkingRate: 5.00 },
+];
+
+/* ------------------------------------------------------------
+   3. CALC LOGIC
+   Pure functions: config + inputs in, numbers out. No DOM access.
+   mbta*-prefixed functions model system-wide MBTA facts (reused
+   verbatim from BU's fork, same naming convention); mgh*-prefixed
+   ones are MGH/MGB-specific, parallel to BU's own bu*-prefixed ones.
+   ------------------------------------------------------------ */
+
+function mghGetPassOption(passId) {
+  return MGH_CONFIG.passOptions.find((p) => p.id === passId);
+}
+
+function mghGetStation(label) {
+  return MBTA_CR_STATIONS.find((s) => s.label === label);
+}
+
+function mghResolvePassPrice(pass, reducedFare) {
+  if (!pass) return { oneWayFare: 0, monthlyPrice: 0 };
+  if (!reducedFare) return { oneWayFare: pass.oneWayFare, monthlyPrice: pass.monthlyPrice };
+  return { oneWayFare: pass.reducedOneWayFare, monthlyPrice: pass.reducedMonthlyPrice };
+}
+
+function mghCalcPayPerRideTotal(oneWayFare, oneWayTripsPerWeek, weeksPerMonth) {
+  return oneWayFare * oneWayTripsPerWeek * weeksPerMonth;
+}
+
+function mghCalcBreakdown(total, subsidyPct) {
+  const subsidyAmt = total * (subsidyPct / 100);
+  const finalCost = total - subsidyAmt;
+  return { total, subsidyAmt, finalCost };
+}
+
+function mbtaPromoIsActive(config, today) {
+  if (!config.promo.enabled) return false;
+  const end = new Date(config.promo.endDate + "T23:59:59");
+  return (today || new Date()).getTime() <= end.getTime();
+}
+
+function mbtaBusPilotIsActive(config, today) {
+  if (!config.busPilot.enabled) return false;
+  const end = new Date(config.busPilot.endDate + "T23:59:59");
+  return (today || new Date()).getTime() <= end.getTime();
+}
+
+function mbtaBusPilotDaysLeft(config, today) {
+  const now = today || new Date();
+  const end = new Date(config.busPilot.endDate + "T23:59:59");
+  return Math.max(0, Math.ceil((end.getTime() - now.getTime()) / 86400000));
+}
+
+/** Days left until the next Ask My HR order deadline (the 9th of this
+ * month, or next month's if today is already past the 9th) — mirrors
+ * BU's buEdenredDeadlineDaysLeft(), just targeting the 9th instead of
+ * the 10th. */
+function mghEnrollDeadlineDaysLeft(today) {
+  const now = today || new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  let target = new Date(year, month, 9, 23, 59, 59);
+  if (now.getTime() > target.getTime()) {
+    target = new Date(year, month + 1, 9, 23, 59, 59);
+  }
+  const ms = target.getTime() - now.getTime();
+  return Math.max(0, Math.ceil(ms / 86400000));
+}
+
+function mbtaPromoApplies(config, passId, today) {
+  const pass = mghGetPassOption(passId);
+  if (!pass || pass.group !== "rail") return false;
+  if (config.promo.excludeZoneIds.includes(passId)) return false;
+  return mbtaPromoIsActive(config, today);
+}
+
+/** Bundles every derived number the Pay-Per-Ride vs Monthly Pass
+ * comparison needs — mirrors BU's buCalcAll() exactly, minus the
+ * station-parking-subsidy pieces (not modeled here, see fork note).
+ * tripsPerWeek here is ONE-WAY units (callers with a round-trips/week
+ * input must double it first — see renderResults()). MGB's 50%
+ * subsidy applies only to Monthly Pass, same as BU's, since the source
+ * email describes this as a pass subsidy, not a per-ride one. */
+function mghCalcAll(passId, tripsPerWeek, reducedFare, includeSubwayLeg) {
+  const pass = mghGetPassOption(passId);
+  if (!pass) {
+    const zeroBreakdown = mghCalcBreakdown(0, MGH_CONFIG.subsidyPct);
+    return {
+      pass: null, passBreakdown: zeroBreakdown, rideFinalCost: 0, winner: "pass", passEffectiveCost: 0,
+      annualSavings: 0, promoApplies: false, promoOriginalPrice: 0,
+      passRegularTotal: 0, rideRegularTotal: 0, reducedFareDiscount: 0, rideReducedFareDiscount: 0,
+    };
+  }
+  const regular = mghResolvePassPrice(pass, false);
+  const resolved = reducedFare ? mghResolvePassPrice(pass, true) : regular;
+
+  const linkpass = includeSubwayLeg ? mghGetPassOption("linkpass") : null;
+  const subwayLegRegular = linkpass ? linkpass.oneWayFare : 0;
+  const subwayLegResolved = linkpass ? (reducedFare ? linkpass.reducedOneWayFare : linkpass.oneWayFare) : 0;
+
+  const rideRegularTotal = mghCalcPayPerRideTotal(regular.oneWayFare + subwayLegRegular, tripsPerWeek, MGH_CONFIG.weeksPerMonth);
+  const rideReducedTotal = mghCalcPayPerRideTotal(resolved.oneWayFare + subwayLegResolved, tripsPerWeek, MGH_CONFIG.weeksPerMonth);
+  const rideFinalCost = rideReducedTotal;
+
+  const promoApplies = mbtaPromoApplies(MGH_CONFIG, passId);
+  const passPrice = promoApplies
+    ? resolved.monthlyPrice * (1 - MGH_CONFIG.promo.discountPct / 100)
+    : resolved.monthlyPrice;
+
+  const passBreakdown = mghCalcBreakdown(passPrice, MGH_CONFIG.subsidyPct);
+  const passEffectiveCost = passBreakdown.finalCost;
+
+  const winner = passEffectiveCost <= rideFinalCost ? "pass" : "ride";
+  const monthlyDiff = Math.abs(passEffectiveCost - rideFinalCost);
+
+  return {
+    pass, passBreakdown, rideFinalCost, winner, passEffectiveCost,
+    annualSavings: monthlyDiff * 12, promoApplies, promoOriginalPrice: resolved.monthlyPrice,
+    passRegularTotal: regular.monthlyPrice,
+    rideRegularTotal,
+    reducedFareDiscount: regular.monthlyPrice - resolved.monthlyPrice,
+    rideReducedFareDiscount: rideRegularTotal - rideReducedTotal,
+  };
+}
+
+/** Driving-to-55-Fruit-Street monthly estimate: daily rate x days/week
+ * driven x weeks/month. Simpler than BU's buCalcParking() since every
+ * MGH garage modeled so far is a flat daily rate (no monthly-permit
+ * branch yet) — kept as its own function rather than inlined so a
+ * future monthly option is a small addition, not a rearchitecture. */
+function mghCalcParking(selection, daysPerWeek) {
+  if (!selection) return null;
+  return { label: selection.label, monthlyCost: selection.dailyRate * daysPerWeek * MGH_CONFIG.weeksPerMonth, preTax: selection.preTax, rate: selection.dailyRate, daysPerWeek };
+}
+
+/* ------------------------------------------------------------
+   4. UI / RENDER
+   ------------------------------------------------------------ */
+
+function mghInitCalculator(rootEl) {
+  let topMode = "pay-per-ride"; // "pay-per-ride" | "driving" — Step 1
+  let mode = "subway"; // "subway" | "rail" | "ferry" — Step 2
+  let passTier = "linkpass"; // "local-bus" | "linkpass" — Subway & Bus sub-choice
+  // Ferry has exactly one route in this build (Hingham/Hull) — no
+  // state variable or picker needed, unlike BU's fork which offers 4.
+  const FERRY_ROUTE_ID = "ferry-hingham-hull";
+  let reducedFare = false;
+  let tripsPerWeek = MGH_CONFIG.defaultTripsPerWeek; // round-trips/week (pay-per-ride) or days/week (driving)
+  let garageId = "museum-of-science"; // Driving only — which of the 6 garages
+  let subwayTierConfirmed = false;
+  let topModeConfirmed = false;
+  let modeConfirmed = false;
+
+  const WIZARD_STEPS = ["topmode", "driving", "mode", "reduced", "results"];
+  let currentStepIndex = 0;
+
+  function setStepVisible(el, visible, display) {
+    if (!el) return;
+    const wasVisible = el.dataset.abcRevealed === "1";
+    el.style.display = visible ? (display || "") : "none";
+    if (visible && !wasVisible) {
+      el.classList.remove("abc-farecalc-reveal");
+      void el.offsetWidth;
+      el.classList.add("abc-farecalc-reveal");
+    }
+    el.dataset.abcRevealed = visible ? "1" : "0";
+  }
+
+  const topModeButtons = rootEl.querySelectorAll("[data-abc-top-mode-select]");
+  const topModeField = rootEl.querySelector("[data-abc-top-mode-field]");
+  const modeButtons = rootEl.querySelectorAll("[data-abc-mode-select]");
+  const modeField = rootEl.querySelector("[data-abc-mode-field]");
+  const resetBtn = rootEl.querySelector("[data-abc-reset-btn]");
+  const backBtn = rootEl.querySelector("[data-abc-back-btn]");
+  const continueBtn = rootEl.querySelector("[data-abc-continue-btn]");
+  const printBtn = rootEl.querySelector("[data-abc-print-btn]");
+  const assumptionsDetails = rootEl.querySelector("[data-abc-assumptions-details]");
+  const enrollNote = rootEl.querySelector("[data-abc-enroll-note]");
+  const printSummaryList = rootEl.querySelector("[data-abc-print-summary-list]");
+  const cardsEl = rootEl.querySelector(".abc-farecalc-cards");
+  const railZoneField = rootEl.querySelector("[data-abc-rail-zone-field]");
+  const subwayTierField = rootEl.querySelector("[data-abc-subway-tier-field]");
+  const driveFields = rootEl.querySelector("[data-abc-drive-fields]");
+  const tripsField = rootEl.querySelector("[data-abc-trips-field]");
+  const reducedFareField = rootEl.querySelector("[data-abc-reduced-fare-field]");
+  const breadcrumbChips = rootEl.querySelector("[data-abc-breadcrumb-chips]");
+  const breadcrumbBus = rootEl.querySelector("[data-abc-breadcrumb-bus]");
+  const estimateHighlight = rootEl.querySelector("[data-abc-estimate-highlight]");
+  const estimateSide1 = rootEl.querySelector("[data-abc-estimate-side-1]");
+  const estimateSide2 = rootEl.querySelector("[data-abc-estimate-side-2]");
+  const estimateLabel1 = rootEl.querySelector("[data-abc-estimate-label-1]");
+  const estimateAmt1 = rootEl.querySelector("[data-abc-estimate-amt-1]");
+  const estimateLabel2 = rootEl.querySelector("[data-abc-estimate-label-2]");
+  const estimateAmt2 = rootEl.querySelector("[data-abc-estimate-amt-2]");
+
+  const promoActive = mbtaPromoIsActive(MGH_CONFIG);
+  const promoBadge = rootEl.querySelector("[data-abc-promo-badge]");
+  if (promoBadge) promoBadge.style.display = promoActive ? "" : "none";
+
+  function updatePromoUI() {
+    const callout = rootEl.querySelector("[data-abc-promo-callout]");
+    if (!callout) return;
+    const onModeStep = WIZARD_STEPS[currentStepIndex] === "mode";
+    const applies = onModeStep && promoActive && mode === "rail" && !MGH_CONFIG.promo.excludeZoneIds.includes(currentPassId());
+    setStepVisible(callout, applies, "block");
+    if (applies) {
+      const days = mghEnrollDeadlineDaysLeft();
+      rootEl.querySelector("[data-abc-promo-days]").textContent = `${days} day${days === 1 ? "" : "s"} left to order`;
+    }
+  }
+
+  const busPilotToggle = rootEl.querySelector("[data-abc-bus-pilot-toggle]");
+  const busPilotPanel = rootEl.querySelector("[data-abc-bus-pilot-callout]");
+  const busPilotClose = rootEl.querySelector("[data-abc-bus-pilot-close]");
+  let busPilotOpen = false;
+
+  function updateBusPilotUI() {
+    if (!busPilotToggle || !busPilotPanel) return;
+    const applies = mbtaBusPilotIsActive(MGH_CONFIG);
+    busPilotToggle.style.display = applies ? "flex" : "none";
+    if (!applies) busPilotOpen = false;
+    busPilotPanel.style.display = applies && busPilotOpen ? "block" : "none";
+    busPilotToggle.setAttribute("aria-expanded", busPilotOpen ? "true" : "false");
+    if (applies) {
+      const days = mbtaBusPilotDaysLeft(MGH_CONFIG);
+      rootEl.querySelector("[data-abc-bus-pilot-days]").textContent = `${days} day${days === 1 ? "" : "s"} left`;
+    }
+  }
+
+  if (busPilotToggle) {
+    busPilotToggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      busPilotOpen = !busPilotOpen;
+      updateBusPilotUI();
+    });
+  }
+  if (busPilotClose) {
+    busPilotClose.addEventListener("click", () => {
+      busPilotOpen = false;
+      updateBusPilotUI();
+    });
+  }
+  document.addEventListener("click", (e) => {
+    if (!busPilotOpen || !busPilotPanel) return;
+    if (busPilotPanel.contains(e.target) || e.target === busPilotToggle || (busPilotToggle && busPilotToggle.contains(e.target))) return;
+    busPilotOpen = false;
+    updateBusPilotUI();
+  });
+
+  rootEl.querySelectorAll("[data-abc-hint]").forEach((wrap) => {
+    const toggle = wrap.querySelector("[data-abc-hint-toggle]");
+    const popover = wrap.querySelector("[data-abc-hint-popover]");
+    const close = wrap.querySelector("[data-abc-hint-close]");
+    if (!toggle || !popover) return;
+    let open = false;
+    function renderHint() {
+      popover.style.display = open ? "block" : "none";
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    toggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      open = !open;
+      renderHint();
+    });
+    if (close) close.addEventListener("click", () => { open = false; renderHint(); });
+    document.addEventListener("click", (e) => {
+      if (!open) return;
+      if (wrap.contains(e.target)) return;
+      open = false;
+      renderHint();
+    });
+  });
+
+  rootEl.addEventListener("click", (e) => {
+    const grid = e.target.closest(".abc-choice-grid");
+    if (grid) grid.dataset.abcTouched = "1";
+  }, true);
+
+  function gridTouchedFor(buttonSelector) {
+    const btn = rootEl.querySelector(buttonSelector);
+    const grid = btn ? btn.closest(".abc-choice-grid") : null;
+    return !!(grid && grid.dataset.abcTouched === "1");
+  }
+
+  const stationInput = rootEl.querySelector("[data-abc-station-input]");
+  const stationListbox = rootEl.querySelector("[data-abc-station-listbox]");
+
+  function initStationCombobox(input, listbox, onChange) {
+    if (!input || !listbox) return;
+    let options = [];
+    let activeIndex = -1;
+
+    function renderOptions(matches) {
+      listbox.innerHTML = "";
+      options = matches;
+      if (matches.length === 0) {
+        const li = document.createElement("li");
+        li.className = "abc-farecalc-combobox-empty";
+        li.textContent = "No matching stations";
+        listbox.appendChild(li);
+        return;
+      }
+      matches.forEach((label, i) => {
+        const li = document.createElement("li");
+        li.className = "abc-farecalc-combobox-option";
+        li.id = `${listbox.id}-opt-${i}`;
+        li.setAttribute("role", "option");
+        li.setAttribute("aria-selected", i === activeIndex ? "true" : "false");
+        li.textContent = label;
+        li.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          selectValue(label);
+        });
+        listbox.appendChild(li);
+      });
+    }
+
+    function openWithQuery(query) {
+      const q = query.trim().toLowerCase();
+      const matches = q === "" ? [] : MBTA_CR_STATIONS.map((s) => s.label).filter((label) => label.toLowerCase().includes(q));
+      activeIndex = -1;
+      renderOptions(matches);
+      const shouldOpen = q !== "";
+      listbox.hidden = !shouldOpen;
+      input.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
+    }
+
+    function close() {
+      listbox.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+      activeIndex = -1;
+    }
+
+    function selectValue(label) {
+      input.value = label;
+      close();
+      onChange(label);
+      input.blur();
+    }
+
+    function moveActive(delta) {
+      if (options.length === 0) return;
+      activeIndex = (activeIndex + delta + options.length) % options.length;
+      Array.from(listbox.children).forEach((li, i) => li.setAttribute("aria-selected", i === activeIndex ? "true" : "false"));
+      const activeEl = listbox.children[activeIndex];
+      if (activeEl) {
+        input.setAttribute("aria-activedescendant", activeEl.id);
+        activeEl.scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    input.addEventListener("input", () => {
+      openWithQuery(input.value);
+      onChange(input.value.trim());
+    });
+    input.addEventListener("focus", () => openWithQuery(input.value));
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (listbox.hidden) openWithQuery(input.value);
+        moveActive(1);
+      } else if (e.key === "ArrowUp") {
+        if (!listbox.hidden) { e.preventDefault(); moveActive(-1); }
+      } else if (e.key === "Enter") {
+        if (!listbox.hidden && activeIndex >= 0 && options[activeIndex]) {
+          e.preventDefault();
+          selectValue(options[activeIndex]);
+        }
+      } else if (e.key === "Escape") {
+        close();
+      }
+    });
+    input.addEventListener("blur", close);
+  }
+
+  initStationCombobox(stationInput, stationListbox, () => { renderWizardStep(); render(); });
+
+  function currentStationLabel() {
+    return stationInput ? stationInput.value.trim() : "";
+  }
+
+  /** Whether mode's own sub-choice is resolved. Ferry always returns
+   * true — there's only one route in this build, so picking "Ferry"
+   * itself is the whole answer, no further pick needed. */
+  function modeSubChoiceConfirmed() {
+    if (mode === "subway") return subwayTierConfirmed;
+    if (mode === "rail") return !!mghGetStation(currentStationLabel());
+    if (mode === "ferry") return true;
+    return false;
+  }
+
+  function employeeRailPassId() {
+    const station = mghGetStation(currentStationLabel());
+    return station ? station.zoneId : "";
+  }
+
+  function currentPassId() {
+    if (mode === "subway") return passTier;
+    if (mode === "ferry") return FERRY_ROUTE_ID;
+    return employeeRailPassId();
+  }
+
+  const tierButtons = rootEl.querySelectorAll("[data-abc-pass-tier-select]");
+  tierButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      passTier = btn.dataset.abcPassTierSelect;
+      subwayTierConfirmed = true;
+      tierButtons.forEach((b) => b.classList.toggle("abc-active", b === btn));
+      renderWizardStep();
+      render();
+    });
+  });
+
+  const reducedFareCheckbox = rootEl.querySelector("[data-abc-reduced-fare-select]");
+  if (reducedFareCheckbox) {
+    reducedFareCheckbox.addEventListener("change", () => {
+      reducedFare = reducedFareCheckbox.checked;
+      render();
+    });
+  }
+
+  // ---- Driving: one flat garage picker (no campus split — 55 Fruit
+  // Street is one site, unlike BU's two campuses). ----
+  const garageButtons = rootEl.querySelectorAll("[data-abc-garage-select]");
+  garageButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      garageId = btn.dataset.abcGarageSelect;
+      garageButtons.forEach((b) => b.classList.toggle("abc-active", b === btn));
+      render();
+    });
+  });
+
+  function currentGarage() {
+    return MGH_PARKING_CONFIG.locations.find((l) => l.id === garageId);
+  }
+
+  function wizardStepApplies(id) {
+    if (id === "driving") return topMode === "driving";
+    return true;
+  }
+
+  function clampStepIndex(i) {
+    return Math.max(0, Math.min(WIZARD_STEPS.length - 1, i));
+  }
+
+  function nextApplicableIndex(fromIndex, direction) {
+    let i = clampStepIndex(fromIndex + direction);
+    while (i > 0 && i < WIZARD_STEPS.length - 1 && !wizardStepApplies(WIZARD_STEPS[i])) {
+      i = clampStepIndex(i + direction);
+    }
+    return i;
+  }
+
+  function advanceStep() {
+    currentStepIndex = nextApplicableIndex(currentStepIndex, 1);
+    renderWizardStep();
+  }
+
+  function breadcrumbStepInfo(stepId) {
+    switch (stepId) {
+      case "topmode": {
+        const touched = gridTouchedFor("[data-abc-top-mode-select]");
+        return { label: "Get to work", value: touched ? (topMode === "driving" ? "Drive" : "Transit") : "—" };
+      }
+      case "driving": {
+        if (!gridTouchedFor("[data-abc-garage-select]")) return { label: "Parking", value: "—" };
+        const garage = currentGarage();
+        return { label: "Parking", value: garage ? garage.label.replace(/ Garage$/, "") : "—" };
+      }
+      case "mode": {
+        const touched = gridTouchedFor("[data-abc-mode-select]");
+        return { label: "Mode", value: touched ? { subway: "Subway & Bus", rail: "Commuter Rail", ferry: "Ferry" }[mode] : "—" };
+      }
+      case "reduced": {
+        return { label: "Reduced Fare", value: reducedFare ? "Yes" : "No" };
+      }
+      default:
+        return null;
+    }
+  }
+
+  function renderBreadcrumb() {
+    if (!breadcrumbChips || !breadcrumbBus || !estimateAmt1 || !estimateAmt2) return;
+    const applicableIds = WIZARD_STEPS.filter((id) => id !== "results" && wizardStepApplies(id));
+    const currentId = WIZARD_STEPS[currentStepIndex];
+    const currentPos = applicableIds.indexOf(currentId);
+
+    breadcrumbChips.innerHTML = "";
+    applicableIds.forEach((id, pos) => {
+      const info = breadcrumbStepInfo(id);
+      if (!info) return;
+      const state = currentId === "results" ? "done" : pos < currentPos ? "done" : pos === currentPos ? "current" : "upcoming";
+      const chip = document.createElement(state === "upcoming" ? "div" : "button");
+      if (state !== "upcoming") chip.type = "button";
+      chip.className = "abc-farecalc-breadcrumb-chip";
+      chip.dataset.state = state;
+      const labelEl = document.createElement("span");
+      labelEl.className = "abc-farecalc-breadcrumb-chip-label";
+      labelEl.textContent = info.label;
+      const valueEl = document.createElement("span");
+      valueEl.className = "abc-farecalc-breadcrumb-chip-value";
+      valueEl.textContent = state === "upcoming" ? "—" : info.value;
+      chip.appendChild(labelEl);
+      chip.appendChild(valueEl);
+      if (state === "done") {
+        chip.addEventListener("click", () => {
+          currentStepIndex = WIZARD_STEPS.indexOf(id);
+          renderWizardStep();
+          render();
+        });
+      }
+      breadcrumbChips.appendChild(chip);
+    });
+
+    const chipEls = Array.from(breadcrumbChips.children);
+    let targetX = 0;
+    if (currentId === "results") {
+      const last = chipEls[chipEls.length - 1];
+      if (last) targetX = last.offsetLeft + last.offsetWidth;
+    } else {
+      const activeChip = chipEls[currentPos];
+      if (activeChip) targetX = activeChip.offsetLeft;
+    }
+    breadcrumbBus.style.left = `${Math.max(4, targetX - 4)}px`;
+
+    const zero = abcFormatCurrencyWhole(0);
+    let ready1 = false;
+    let ready2 = false;
+    if (topMode === "driving") {
+      estimateLabel1.textContent = "Driving";
+      ready1 = drivingEstimateReady();
+      if (ready1) {
+        const driveTotalEl = rootEl.querySelector("[data-abc-drive-total]");
+        estimateAmt1.textContent = driveTotalEl ? driveTotalEl.textContent : zero;
+      } else {
+        estimateAmt1.textContent = zero;
+      }
+      ready2 = modeConfirmed && modeSubChoiceConfirmed();
+      if (ready2) {
+        const modeLabel = { subway: "Subway & Bus", rail: "Commuter Rail", ferry: "Ferry" }[mode];
+        estimateLabel2.textContent = modeLabel;
+        const passFinalEl = rootEl.querySelector("[data-abc-pass-final]");
+        estimateAmt2.textContent = passFinalEl ? passFinalEl.textContent : zero;
+      } else {
+        estimateLabel2.textContent = "Transit";
+        estimateAmt2.textContent = zero;
+      }
+    } else {
+      estimateLabel1.textContent = "MGH Pass";
+      estimateLabel2.textContent = "Pay-per-ride";
+      ready1 = ready2 = modeConfirmed && modeSubChoiceConfirmed();
+      if (ready1) {
+        const passFinalEl = rootEl.querySelector("[data-abc-pass-final]");
+        const rideFinalEl = rootEl.querySelector("[data-abc-ride-final]");
+        estimateAmt1.textContent = passFinalEl ? passFinalEl.textContent : zero;
+        estimateAmt2.textContent = rideFinalEl ? rideFinalEl.textContent : zero;
+      } else {
+        estimateAmt1.textContent = zero;
+        estimateAmt2.textContent = zero;
+      }
+    }
+
+    estimateSide1.classList.remove("abc-farecalc-estimate-winner", "abc-farecalc-estimate-loser");
+    estimateSide2.classList.remove("abc-farecalc-estimate-winner", "abc-farecalc-estimate-loser");
+    let haveWinner = false;
+    if (ready1 && ready2) {
+      const v1 = parseFloat(estimateAmt1.textContent.replace(/[^0-9.-]/g, ""));
+      const v2 = parseFloat(estimateAmt2.textContent.replace(/[^0-9.-]/g, ""));
+      if (!Number.isNaN(v1) && !Number.isNaN(v2) && v1 !== v2) {
+        haveWinner = true;
+        const side1Wins = v1 < v2;
+        const winnerSide = side1Wins ? estimateSide1 : estimateSide2;
+        const loserSide = side1Wins ? estimateSide2 : estimateSide1;
+        winnerSide.classList.add("abc-farecalc-estimate-winner");
+        loserSide.classList.add("abc-farecalc-estimate-loser");
+        if (estimateHighlight) {
+          estimateHighlight.style.opacity = "1";
+          estimateHighlight.classList.toggle("abc-farecalc-estimate-highlight-right", !side1Wins);
+        }
+      }
+    }
+    if (!haveWinner && estimateHighlight) {
+      estimateHighlight.style.opacity = "0";
+    }
+  }
+
+  function drivingEstimateReady() {
+    return gridTouchedFor("[data-abc-garage-select]") && !!currentGarage();
+  }
+
+  function goBackStep() {
+    currentStepIndex = nextApplicableIndex(currentStepIndex, -1);
+    renderWizardStep();
+  }
+
+  function buildSelectionSummary() {
+    const rows = [];
+    rows.push(["How do you currently get to work?", topMode === "driving" ? "I drive" : "I take transit"]);
+
+    if (topMode === "driving") {
+      const garage = currentGarage();
+      rows.push(["Where do you usually park?", garage ? garage.label : ""]);
+      rows.push(["How many days a week do you drive to work?", String(tripsPerWeek)]);
+    } else {
+      rows.push(["How many round-trips do you take per week?", String(tripsPerWeek)]);
+    }
+
+    const modeLabel = { subway: "Subway & Bus", rail: "Commuter Rail", ferry: "Ferry" }[mode];
+    rows.push([topMode === "driving" ? "Which MGH transit pass do you want to compare driving to?" : "Which mode do you take?", modeLabel]);
+
+    if (mode === "subway") {
+      const tier = mghGetPassOption(passTier);
+      rows.push(["Which subway or bus pass do you want to compare?", tier ? tier.label : ""]);
+    } else if (mode === "rail") {
+      rows.push(["Which station do you commute from?", currentStationLabel()]);
+    } else {
+      rows.push(["Which ferry route do you take?", "Hingham/Hull Ferry"]);
+    }
+
+    rows.push(["I qualify for Reduced Fare", reducedFare ? "Yes" : "No"]);
+    return rows;
+  }
+
+  function renderPrintSummary() {
+    if (!printSummaryList) return;
+    printSummaryList.innerHTML = "";
+    buildSelectionSummary().forEach(([label, value]) => {
+      const li = document.createElement("li");
+      const strong = document.createElement("strong");
+      strong.textContent = `${label}: `;
+      li.appendChild(strong);
+      li.appendChild(document.createTextNode(value));
+      printSummaryList.appendChild(li);
+    });
+  }
+
+  function renderWizardStep() {
+    const stepId = WIZARD_STEPS[currentStepIndex];
+
+    setStepVisible(topModeField, stepId === "topmode", "");
+    const tripsBundled = stepId === "topmode" && topModeConfirmed;
+    setStepVisible(tripsField, tripsBundled, "");
+    if (topModeField) topModeField.style.minHeight = tripsBundled ? "0" : "";
+    setStepVisible(driveFields, stepId === "driving", "");
+    setStepVisible(modeField, stepId === "mode", "");
+    const subchoiceBundled = stepId === "mode" && modeConfirmed;
+    setStepVisible(subwayTierField, subchoiceBundled && mode === "subway");
+    setStepVisible(railZoneField, subchoiceBundled && mode === "rail");
+    if (modeField) modeField.style.minHeight = subchoiceBundled ? "0" : "";
+    setStepVisible(reducedFareField, stepId === "reduced", "");
+    setStepVisible(cardsEl, stepId === "results", "flex");
+
+    updatePromoUI();
+
+    if (tripsField) {
+      const label = tripsField.querySelector("[data-abc-trips-label]");
+      if (label) {
+        label.textContent = topMode === "driving"
+          ? "How many days a week do you drive to work?"
+          : "How many round-trips do you take per week?";
+      }
+    }
+    const modeLabel = rootEl.querySelector("[data-abc-mode-label]");
+    if (modeLabel) {
+      modeLabel.textContent = topMode === "driving"
+        ? "Which MGH transit pass do you want to compare driving to?"
+        : "Which mode do you take?";
+    }
+    rootEl.classList.toggle("abc-theme-rail", mode === "rail");
+    rootEl.classList.toggle("abc-theme-ferry", mode === "ferry");
+    rootEl.querySelectorAll('[data-abc-mode-card="transit"]').forEach((el) => {
+      el.style.display = topMode === "pay-per-ride" ? "" : "none";
+    });
+    rootEl.querySelectorAll('[data-abc-mode-card="drive"]').forEach((el) => {
+      el.style.display = topMode === "driving" ? "" : "none";
+    });
+
+    if (backBtn) backBtn.style.display = currentStepIndex > 0 ? "" : "none";
+    if (continueBtn) {
+      continueBtn.style.display = stepId !== "results" ? "" : "none";
+      continueBtn.disabled = (stepId === "topmode" && !topModeConfirmed) || (stepId === "mode" && (
+        !modeConfirmed || !modeSubChoiceConfirmed()
+      ));
+    }
+    if (resetBtn) resetBtn.style.display = currentStepIndex > 0 ? "" : "none";
+    if (printBtn) printBtn.style.display = stepId === "results" ? "inline-flex" : "none";
+    if (enrollNote) enrollNote.style.display = stepId === "results" ? "block" : "none";
+    if (assumptionsDetails) assumptionsDetails.style.display = stepId === "results" ? "block" : "none";
+    if (stepId === "results") renderPrintSummary();
+    renderBreadcrumb();
+  }
+
+  function resetWizard() {
+    topMode = "pay-per-ride";
+    mode = "subway";
+    passTier = "linkpass";
+    reducedFare = false;
+    tripsPerWeek = MGH_CONFIG.defaultTripsPerWeek;
+    garageId = "museum-of-science";
+    topModeConfirmed = false;
+    modeConfirmed = false;
+    subwayTierConfirmed = false;
+    currentStepIndex = 0;
+    rootEl.querySelectorAll(".abc-choice-grid[data-abc-touched]").forEach((g) => { delete g.dataset.abcTouched; });
+
+    topModeButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcTopModeSelect === topMode));
+    modeButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcModeSelect === mode));
+    tierButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcPassTierSelect === passTier));
+    garageButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcGarageSelect === garageId));
+    if (stationInput) stationInput.value = "";
+    if (reducedFareCheckbox) reducedFareCheckbox.checked = false;
+    setStepVisible(tripsHint, topMode !== "driving");
+    if (tripsStepper) tripsStepper.repaint();
+
+    renderWizardStep();
+    render();
+  }
+
+  if (resetBtn) resetBtn.addEventListener("click", resetWizard);
+  if (backBtn) backBtn.addEventListener("click", goBackStep);
+  if (continueBtn) continueBtn.addEventListener("click", () => { advanceStep(); render(); });
+  if (printBtn) printBtn.addEventListener("click", () => window.print());
+
+  topModeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      topMode = btn.dataset.abcTopModeSelect;
+      topModeConfirmed = true;
+      topModeButtons.forEach((b) => b.classList.toggle("abc-active", b === btn));
+      if (topMode === "driving" && tripsPerWeek > MGH_CONFIG.driveTripsMax) {
+        tripsPerWeek = MGH_CONFIG.driveTripsMax;
+      }
+      if (tripsStepper) tripsStepper.repaint();
+      setStepVisible(tripsHint, topMode !== "driving");
+      renderWizardStep();
+      render();
+    });
+  });
+
+  modeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      mode = btn.dataset.abcModeSelect;
+      modeConfirmed = true;
+      modeButtons.forEach((b) => b.classList.toggle("abc-active", b === btn));
+      renderWizardStep();
+      render();
+    });
+  });
+  renderWizardStep();
+
+  function initStepper(rootAttr, step, getValue, setValue, min, max) {
+    const stepperEl = rootEl.querySelector(`[${rootAttr}]`);
+    if (!stepperEl) return null;
+    const input = stepperEl.querySelector("[data-abc-stepper-value]");
+    const minusBtn = stepperEl.querySelector("[data-abc-stepper-minus]");
+    const plusBtn = stepperEl.querySelector("[data-abc-stepper-plus]");
+
+    function currentMax() { return typeof max === "function" ? max() : max; }
+    function paint() {
+      input.value = getValue();
+      const max = currentMax();
+      if (Number.isFinite(max)) input.setAttribute("max", max); else input.removeAttribute("max");
+    }
+    minusBtn.addEventListener("click", () => { setValue(Math.max(min, getValue() - step)); paint(); render(); });
+    plusBtn.addEventListener("click", () => { setValue(Math.min(currentMax(), getValue() + step)); paint(); render(); });
+    input.addEventListener("input", () => {
+      const raw = Number(input.value);
+      if (!Number.isNaN(raw)) { setValue(Math.min(currentMax(), Math.max(min, raw))); render(); }
+    });
+    input.addEventListener("blur", paint);
+    paint();
+    return { repaint: paint };
+  }
+
+  const tripsHint = rootEl.querySelector("[data-abc-trips-hint]");
+  const tripsStepper = initStepper(
+    "data-abc-trips-stepper", MGH_CONFIG.tripsStep, () => tripsPerWeek,
+    (v) => {
+      tripsPerWeek = v;
+      setStepVisible(tripsHint, topMode !== "driving");
+    }, 0,
+    () => (topMode === "driving" ? MGH_CONFIG.driveTripsMax : MGH_CONFIG.tripsMax)
+  );
+
+  function roundAndShow(selector, rawAmount, isDeduction) {
+    const el = rootEl.querySelector(selector);
+    const rounded = abcRoundToDollar(Math.abs(rawAmount));
+    if (el) el.textContent = `${isDeduction ? "-" : ""}${abcFormatCurrencyWhole(rounded)}`;
+    return isDeduction ? -rounded : rounded;
+  }
+
+  function render() {
+    updatePromoUI();
+    updateBusPilotUI();
+    renderResults();
+    renderBreadcrumb();
+    scheduleAnalyticsFlush();
+  }
+
+  function renderResults() {
+    const oneWayTripsPerWeek = tripsPerWeek * 2;
+    const currentStation = mode === "rail" ? mghGetStation(currentStationLabel()) : null;
+    const includeSubwayLeg = mode === "rail" && !!currentStation && currentStation.line !== "fw";
+
+    const result = mghCalcAll(currentPassId(), oneWayTripsPerWeek, reducedFare, includeSubwayLeg);
+
+    const subtitleEl = rootEl.querySelector("[data-abc-pass-subtitle]");
+    if (subtitleEl) {
+      subtitleEl.textContent = result.pass
+        ? (result.pass.label.toLowerCase().includes("pass") ? `Monthly ${result.pass.label}` : `Monthly ${result.pass.label} Pass`)
+        : "Monthly Pass";
+    }
+    const totalLabelEl = rootEl.querySelector("[data-abc-pass-total-label]");
+    if (totalLabelEl) {
+      totalLabelEl.textContent = (mode === "rail" && result.pass) ? `Total monthly cost (${result.pass.label})` : "Total monthly cost";
+    }
+    let passRemaining = roundAndShow("[data-abc-pass-total]", result.passRegularTotal, false);
+    const passReducedRow = rootEl.querySelector("[data-abc-pass-reduced-row]");
+    if (reducedFare && result.reducedFareDiscount > 0.005) {
+      passRemaining += roundAndShow("[data-abc-pass-reduced-amt]", result.reducedFareDiscount, true);
+      passReducedRow.style.display = "flex";
+    } else {
+      passReducedRow.style.display = "none";
+    }
+    const promoRow = rootEl.querySelector("[data-abc-pass-promo-row]");
+    if (result.promoApplies) {
+      const promoAmt = result.promoOriginalPrice - result.passBreakdown.total;
+      rootEl.querySelector("[data-abc-pass-promo-label]").textContent = `Commuter Rail promo (${MGH_CONFIG.promo.discountPct}%)`;
+      passRemaining += roundAndShow("[data-abc-pass-promo-amt]", promoAmt, true);
+      promoRow.style.display = "flex";
+    } else {
+      promoRow.style.display = "none";
+    }
+    passRemaining += roundAndShow("[data-abc-pass-subsidy-amt]", result.passBreakdown.subsidyAmt, true);
+
+    rootEl.querySelector("[data-abc-pass-final]").textContent = abcFormatCurrencyWhole(passRemaining);
+    const passFinalCost = result.passEffectiveCost;
+    const passCard = rootEl.querySelector("[data-abc-card-pass]");
+
+    let card2FinalCost, card2Card, card2WinLabel, card1WinLabel;
+
+    if (topMode === "pay-per-ride") {
+      const rideTotalLabelEl = rootEl.querySelector("[data-abc-ride-total-label]");
+      if (rideTotalLabelEl && result.pass) {
+        const fareDescription = includeSubwayLeg
+          ? `${abcFormatCurrency(result.pass.oneWayFare)} CR + ${abcFormatCurrency(mghGetPassOption("linkpass").oneWayFare)} subway`
+          : abcFormatCurrency(result.pass.oneWayFare);
+        rideTotalLabelEl.textContent =
+          `Total monthly cost (${fareDescription}/trip × ${oneWayTripsPerWeek} one-way trip${oneWayTripsPerWeek === 1 ? "" : "s"}/week × ${MGH_CONFIG.weeksPerMonth.toFixed(2)} weeks/month)`;
+      }
+      let rideRemaining = roundAndShow("[data-abc-ride-total]", result.rideRegularTotal, false);
+      const rideReducedRow = rootEl.querySelector("[data-abc-ride-reduced-row]");
+      if (reducedFare && result.rideReducedFareDiscount > 0.005) {
+        rideRemaining += roundAndShow("[data-abc-ride-reduced-amt]", result.rideReducedFareDiscount, true);
+        rideReducedRow.style.display = "flex";
+      } else {
+        rideReducedRow.style.display = "none";
+      }
+      rootEl.querySelector("[data-abc-ride-final]").textContent = abcFormatCurrencyWhole(rideRemaining);
+
+      card2FinalCost = result.rideFinalCost;
+      card2Card = rootEl.querySelector("[data-abc-card-ride]");
+      card2WinLabel = "purchasing a monthly pass";
+      card1WinLabel = "paying per ride";
+    } else {
+      const garage = currentGarage();
+      const parking = mghCalcParking(garage, tripsPerWeek);
+
+      const labelEl = rootEl.querySelector("[data-abc-drive-label]");
+      const contextNoteEl = rootEl.querySelector("[data-abc-drive-context-note]");
+      const rateLabelEl = rootEl.querySelector("[data-abc-drive-rate-label]");
+      if (labelEl) labelEl.textContent = parking ? parking.label : "Driving to Work";
+
+      if (contextNoteEl) {
+        contextNoteEl.innerHTML = "";
+        const li = document.createElement("li");
+        li.textContent = "Paid directly to the garage at its posted employee rate — not a payroll deduction.";
+        contextNoteEl.appendChild(li);
+      }
+
+      let driveRemaining = 0;
+      if (rateLabelEl && parking) {
+        rateLabelEl.textContent = `Daily rate (${abcFormatCurrency(parking.rate)}/day × ${parking.daysPerWeek} day${parking.daysPerWeek === 1 ? "" : "s"}/week × ${MGH_CONFIG.weeksPerMonth.toFixed(2)} weeks/month)`;
+        driveRemaining += roundAndShow("[data-abc-drive-rate-amt]", parking.monthlyCost, false);
+      }
+      rootEl.querySelector("[data-abc-drive-total]").textContent = abcFormatCurrencyWhole(driveRemaining);
+
+      const parkingCost = parking ? parking.monthlyCost : 0;
+      card2FinalCost = parkingCost;
+      card2Card = rootEl.querySelector('[data-abc-mode-card="drive"]');
+      card2WinLabel = {
+        subway: passTier === "local-bus" ? "taking the bus" : "taking Subway & Bus",
+        rail: "taking Commuter Rail",
+        ferry: "taking the ferry",
+      }[mode];
+      card1WinLabel = "driving";
+    }
+
+    if (passCard && card2Card) {
+      const passWins = passFinalCost <= card2FinalCost;
+      passCard.classList.toggle("abc-card-winner", passWins);
+      card2Card.classList.toggle("abc-card-winner", !passWins);
+      passCard.querySelector("[data-abc-badge]").style.visibility = passWins ? "visible" : "hidden";
+      card2Card.querySelector("[data-abc-badge]").style.visibility = !passWins ? "visible" : "hidden";
+
+      const winnerCard = passWins ? passCard : card2Card;
+      const loserCard = passWins ? card2Card : passCard;
+      const diff = Math.abs(passFinalCost - card2FinalCost);
+      const otherOptionLabel = passWins ? card1WinLabel : card2WinLabel;
+      winnerCard.querySelector("[data-abc-savings-line]").style.display = diff > 0.5 ? "block" : "none";
+      winnerCard.querySelector("[data-abc-savings-amt]").textContent = abcFormatCurrencyWhole(abcRoundToDollar(diff * 12));
+      winnerCard.querySelector("[data-abc-savings-vs]").textContent = otherOptionLabel;
+      const caveatEl = winnerCard.querySelector("[data-abc-savings-caveat]");
+      if (caveatEl) {
+        caveatEl.textContent = (topMode === "driving" && !passWins)
+          ? ", not taking into account fuel, tolls, and vehicle wear and tear"
+          : "";
+      }
+      loserCard.querySelector("[data-abc-savings-line]").style.display = "none";
+    }
+  }
+
+  // ---- Analytics: hardcoded org, same Cloudflare Worker endpoint as
+  // this project's other calculators. ----
+  const analyticsEndpoint = (MGH_CONFIG.analytics && MGH_CONFIG.analytics.endpoint) || "";
+  const sessionOrg = "Massachusetts General Hospital";
+  let sessionRecordId = null;
+  let analyticsTimer = null;
+
+  function currentTransitLabel() {
+    if (topMode === "driving") {
+      const garage = currentGarage();
+      return `Drive: ${garage ? garage.label : garageId}`;
+    }
+    if (mode === "subway") {
+      const opt = mghGetPassOption(passTier);
+      return opt ? opt.label : "Subway & Bus";
+    }
+    if (mode === "ferry") {
+      return "Ferry: Hingham/Hull";
+    }
+    const opt = mghGetPassOption(employeeRailPassId());
+    return "Commuter Rail: " + (opt ? opt.label : "");
+  }
+
+  function analyticsPayload() {
+    return {
+      org: sessionOrg,
+      recordId: sessionRecordId,
+      mode: "employee",
+      transit: currentTransitLabel(),
+      reducedFare,
+      employeeCount: null,
+      source: (typeof window !== "undefined") ? window.location.href : "",
+    };
+  }
+
+  function sendAnalyticsSnapshot() {
+    if (!analyticsEndpoint) return;
+    try {
+      fetch(analyticsEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(analyticsPayload()),
+        keepalive: true,
+      })
+        .then((res) => res.json())
+        .then((data) => { if (data && data.recordId) sessionRecordId = data.recordId; })
+        .catch(() => {});
+    } catch (err) {
+      /* never let logging break the tool */
+    }
+  }
+
+  function scheduleAnalyticsFlush() {
+    if (!analyticsEndpoint) return;
+    clearTimeout(analyticsTimer);
+    analyticsTimer = setTimeout(sendAnalyticsSnapshot, 1500);
+  }
+
+  function flushAnalyticsOnHide() {
+    if (!analyticsEndpoint || !analyticsTimer) return;
+    clearTimeout(analyticsTimer);
+    analyticsTimer = null;
+    if (typeof navigator !== "undefined" && navigator.sendBeacon) {
+      const blob = new Blob([JSON.stringify(analyticsPayload())], { type: "application/json" });
+      navigator.sendBeacon(analyticsEndpoint, blob);
+    } else {
+      sendAnalyticsSnapshot();
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushAnalyticsOnHide();
+  });
+  window.addEventListener("pagehide", flushAnalyticsOnHide);
+
+  render();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const root = document.querySelector("[data-abc-farecalc-root]");
+  if (root) mghInitCalculator(root);
+});
