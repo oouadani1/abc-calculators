@@ -1690,6 +1690,36 @@ label.abc-question {
   line-height: 1.3;
 }
 
+/* 2026-12: these links had no color rule at all, so they fell back to
+   the browser's default link blue instead of this tool's own accent —
+   same fix applied to MGH's fork. */
+.abc-farecalc-checkbox-label a {
+  color: var(--bu-mint);
+}
+
+/* 2026-12 accordion cleanup (scoped to .abc-farecalc only, not the
+   other calculators sharing base.css's generic .abc-details rules):
+   - no left border/indent on the disclosure body (the faint vertical
+     line next to every itemized row).
+   - the "+"/"−" disclosure marker used a trailing space baked into its
+     own content string, which rendered with visibly uneven gap between
+     the two glyphs (the "−" glyph's own advance width differs from
+     "+"'s) — replaced with a fixed margin instead, so the gap is
+     identical regardless of which glyph is showing. */
+.abc-farecalc .abc-details-body {
+  border-left: none;
+  padding-left: 0;
+}
+
+.abc-farecalc .abc-details summary::before {
+  content: "+";
+  margin-right: 5px;
+}
+
+.abc-farecalc .abc-details[open] summary::before {
+  content: "\2212";
+}
+
 /* ---- Comparison cards: arithmetic layout. Stacked by default, going
    side-by-side once the container is wide enough (see the @container
    rule below) — now the common case at this tool's widened 880px
@@ -1755,8 +1785,16 @@ label.abc-question {
 /* The line directly before the bold final-total row drops its own
    border-bottom, so only the final row's heavier border-top shows —
    otherwise the two sit almost flush and read as one redundant double
-   line (the thin gray rule immediately followed by the bold dark one). */
-.abc-farecalc-line:has(+ .abc-farecalc-line-final) {
+   line (the thin gray rule immediately followed by the bold dark one).
+   2026-12 fix: the `:has(+ .abc-farecalc-line-final)` version of this
+   rule never actually matched — .abc-farecalc-line-final isn't a
+   sibling of the lines at all, it's a sibling of the <details> that
+   WRAPS them, so no element here ever has it as a "+" next sibling.
+   Replaced with a class JS applies to whichever row is genuinely last
+   among the ones actually visible (rows toggle via inline
+   style.display, so a pure CSS :last-child can target a hidden row —
+   see trimTrailingLineBorder() in calculator.js). */
+.abc-farecalc-line.abc-farecalc-line-trailing {
   border-bottom: none;
 }
 

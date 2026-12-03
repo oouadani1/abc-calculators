@@ -2042,6 +2042,23 @@ function buInitCalculator(rootEl) {
     return isDeduction ? -rounded : rounded;
   }
 
+  /** Drops the border-bottom on whichever .abc-farecalc-line is
+   * genuinely the LAST one still visible inside this card's accordion
+   * (rows toggle via inline style.display, so a plain CSS :last-child
+   * would sometimes target a hidden row while a visible one above it
+   * keeps its own line) — avoids the redundant faint line sitting right
+   * above the bold total-row border. Call once per card, after that
+   * card's own rows have all had their final display state set. */
+  function trimTrailingLineBorder(detailsBody) {
+    if (!detailsBody) return;
+    let lastVisible = null;
+    detailsBody.querySelectorAll(".abc-farecalc-line").forEach((el) => {
+      el.classList.remove("abc-farecalc-line-trailing");
+      if (el.style.display !== "none") lastVisible = el;
+    });
+    if (lastVisible) lastVisible.classList.add("abc-farecalc-line-trailing");
+  }
+
   function render() {
     updatePromoUI();
     updateBusPilotUI();
@@ -2192,6 +2209,7 @@ function buInitCalculator(rootEl) {
       if (passBikeRow) passBikeRow.style.display = "none";
     }
 
+    trimTrailingLineBorder(rootEl.querySelector("[data-abc-card-pass] .abc-details-body"));
     rootEl.querySelector("[data-abc-pass-final]").textContent = abcFormatCurrencyWhole(passRemaining);
     // Unrounded, addon-inclusive — same "display rounds, the winner/
     // savings math underneath doesn't" rule every card in this tool follows.
@@ -2236,6 +2254,7 @@ function buInitCalculator(rootEl) {
       } else if (rideBikeRow) {
         rideBikeRow.style.display = "none";
       }
+      trimTrailingLineBorder(rootEl.querySelector("[data-abc-card-ride] .abc-details-body"));
       rootEl.querySelector("[data-abc-ride-final]").textContent = abcFormatCurrencyWhole(rideRemaining);
 
       card2FinalCost = result.rideFinalCost + rideParkingAddon + bluebikesMonthlyCost;
@@ -2311,6 +2330,7 @@ function buInitCalculator(rootEl) {
       } else {
         drivePretaxRow.style.display = "none";
       }
+      trimTrailingLineBorder(rootEl.querySelector('[data-abc-mode-card="drive"] .abc-details-body'));
       rootEl.querySelector("[data-abc-drive-total]").textContent = abcFormatCurrencyWhole(driveRemaining);
 
       const parkingCost = parking ? parking.monthlyCost : 0;

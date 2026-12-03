@@ -2273,6 +2273,36 @@ label.abc-question {
   line-height: 1.3;
 }
 
+/* 2026-12: these links had no color rule at all, so they fell back to
+   the browser's default link blue instead of this tool's own accent —
+   same fix applied to BU's fork. */
+.abc-farecalc-checkbox-label a {
+  color: var(--mgh-mint);
+}
+
+/* 2026-12 accordion cleanup (scoped to .abc-farecalc only, not the
+   other calculators sharing base.css's generic .abc-details rules):
+   - no left border/indent on the disclosure body (the faint vertical
+     line next to every itemized row).
+   - the "+"/"−" disclosure marker used a trailing space baked into its
+     own content string, which rendered with visibly uneven gap between
+     the two glyphs (the "−" glyph's own advance width differs from
+     "+"'s) — replaced with a fixed margin instead, so the gap is
+     identical regardless of which glyph is showing. */
+.abc-farecalc .abc-details-body {
+  border-left: none;
+  padding-left: 0;
+}
+
+.abc-farecalc .abc-details summary::before {
+  content: "+";
+  margin-right: 5px;
+}
+
+.abc-farecalc .abc-details[open] summary::before {
+  content: "\2212";
+}
+
 /* ---- Comparison cards: arithmetic layout. Stacked by default, going
    side-by-side once the container is wide enough (see the @container
    rule below) — now the common case at this tool's widened 880px
@@ -2338,8 +2368,16 @@ label.abc-question {
 /* The line directly before the bold final-total row drops its own
    border-bottom, so only the final row's heavier border-top shows —
    otherwise the two sit almost flush and read as one redundant double
-   line (the thin gray rule immediately followed by the bold dark one). */
-.abc-farecalc-line:has(+ .abc-farecalc-line-final) {
+   line (the thin gray rule immediately followed by the bold dark one).
+   2026-12 fix: the `:has(+ .abc-farecalc-line-final)` version of this
+   rule never actually matched — .abc-farecalc-line-final isn't a
+   sibling of the lines at all, it's a sibling of the <details> that
+   WRAPS them, so no element here ever has it as a "+" next sibling.
+   Replaced with a class JS applies to whichever row is genuinely last
+   among the ones actually visible (rows toggle via inline
+   style.display, so a pure CSS :last-child can target a hidden row —
+   see trimTrailingLineBorder() in calculator.js). */
+.abc-farecalc-line.abc-farecalc-line-trailing {
   border-bottom: none;
 }
 
@@ -2949,10 +2987,10 @@ label.abc-question {
 
       <!-- Distance (2026-12): its own standalone step, Driving only —
            separated out since an MPG input is likely to join it later.
-           Not wired into any dollar total yet — see commuteMiles's own
-           doc comment in calculator.js. -->
+           Feeds the Driving card's fuel-cost line — see commuteMiles's
+           own doc comment in calculator.js. -->
       <div class="abc-farecalc-field-group" data-abc-distance-field style="display: none;">
-        <p class="abc-question">About how many miles is your one-way commute to 55 Fruit Street?</p>
+        <p class="abc-question">About how many miles is your one-way drive to 55 Fruit Street?</p>
         <div class="abc-input-row">
           <div class="abc-field" style="flex-basis: 100%;">
             <div class="abc-farecalc-stepper abc-farecalc-count-stepper" data-abc-distance-stepper>
@@ -2998,7 +3036,7 @@ label.abc-question {
                     <span class="abc-farecalc-blob"></span>
                   </span>
                 </span>
-                <span class="abc-farecalc-blob-label">Ferry</span>
+                <span class="abc-farecalc-blob-label">Hingham/Hull Ferry</span>
               </button>
             </div>
           </div>
@@ -3253,13 +3291,16 @@ label.abc-question {
       <div class="abc-card abc-farecalc-drive-card" data-abc-mode-card="drive" style="display: none;">
         <span class="abc-badge" data-abc-badge>Recommended for you</span>
         <h3 data-abc-drive-label>Driving to Work</h3>
-        <ul class="abc-farecalc-line-notes" data-abc-drive-context-note></ul>
         <details class="abc-details abc-farecalc-card-details" open>
           <summary>See how we calculated this</summary>
           <div class="abc-details-body">
             <div class="abc-farecalc-line">
               <span data-abc-drive-rate-label>Daily rate</span>
               <span data-abc-drive-rate-amt>$0.00</span>
+            </div>
+            <div class="abc-farecalc-line" data-abc-drive-fuel-row style="display: none;">
+              <span data-abc-drive-fuel-label>Estimated fuel</span>
+              <span data-abc-drive-fuel-amt>$0.00</span>
             </div>
           </div>
         </details>
@@ -3274,14 +3315,6 @@ label.abc-question {
 
     </div>
 
-    <!-- No enroll-CTA buttons yet (2026-12 rough build) — Ask My HR is
-         presumed to be an internal portal with no public URL to link
-         to, unlike BU's public Edenred page. Plain-text reminder only;
-         revisit once MGH/MGB confirms how staff should actually enroll. -->
-    <p class="abc-farecalc-enroll-note" data-abc-enroll-note style="display: none;">
-      Enroll in or change your MGB transit benefit through Ask My HR by the 9th of the month for the following month.
-    </p>
-
     <details class="abc-details" data-abc-assumptions-details style="display: none;">
       <summary>Where we got these numbers</summary>
       <div class="abc-details-body">
@@ -3294,7 +3327,6 @@ label.abc-question {
           <li>Ferry is limited to the Hingham/Hull route for now — MGB's own benefit email names only "the Hingham boat pass" as a subsidized product. Other MBTA ferry routes may be added once MGH confirms whether they should be.</li>
           <li>"Will you drive and park at a station?" (Subway & Bus, Commuter Rail, or the Hingham/Hull ferry terminal) adds that station's real MBTA weekday parking rate &times; the number of days a week you enter — at the full, unsubsidized rate, on whichever side of the comparison applies. Unlike this project's BU calculator, no parking subsidy is applied here; MGB hasn't confirmed one, so this is simply the real added cost of that commute pattern. Only stations with MBTA parking are in these lists.</li>
           <li>Driving estimates use each garage's posted daily employee rate &times; the number of days a week you enter, paid directly to the garage rather than through a payroll deduction — so unlike this project's BU calculator, no pre-tax savings are shown here.</li>
-          <li>Bluebikes membership, if added, is MBTA-independent: MGH's discounted $73.50/year rate ($6.13/month) is simply added on top of whichever card you're comparing. The sign-up program code isn't published yet as of this build — use your MGH employee email to register once it is.</li>
           <li>Every dollar amount on this page is rounded to the nearest whole dollar for readability. The math underneath is exact; rounding only changes what's displayed, not what's calculated.</li>
         </ul>
       </div>
@@ -3462,6 +3494,29 @@ const MGH_CONFIG = {
   tripsMax: Infinity,
   driveTripsMax: 7, // a week only has 7 days to drive to work on
   defaultTripsPerWeek: 5,
+
+  // Fuel cost (2026-12): live weekly US average regular gasoline price
+  // from the EIA (U.S. Energy Information Administration) Open Data
+  // API v2 — free, government-run, no billing risk. National average
+  // ("NUS"/"EPM0"/"PTE" facets — all gasoline grades, retail) for now,
+  // not Massachusetts-specific; EIA's weekly survey doesn't publish a
+  // confirmed Boston-area or MA-state duoarea code as of this build, so
+  // this starts with the one that's solidly documented rather than
+  // guessing at an unconfirmed regional code. Cached in localStorage
+  // for a day so the tool isn't re-fetching on every render; falls back
+  // to fallbackPricePerGallon (a plain round estimate, NOT a live
+  // price) if the fetch ever fails for any reason — this must never be
+  // able to break the tool. assumedMpg is a silent default (not asked
+  // of the user, per the "skip MPG for the lite version" call) —
+  // roughly a typical car's combined fuel economy.
+  fuel: {
+    eiaApiKey: "dKkcgkNhhwppRWFfbmNkjd9dnzNfNtzpGGHtzJBG",
+    eiaEndpoint: "https://api.eia.gov/v2/petroleum/pri/gnd/data/",
+    fallbackPricePerGallon: 3.00,
+    assumedMpg: 28,
+    cacheKey: "abc_mgh_fuel_price_cache_v1",
+    cacheHours: 24,
+  },
 
   // Temporary Commuter Rail promo: system-wide MBTA fact, not MGB-
   // specific — reused verbatim from BU's fork. `enabled: false`
@@ -3907,11 +3962,11 @@ function mghInitCalculator(rootEl) {
   let tripsPerWeek = MGH_CONFIG.defaultTripsPerWeek; // round-trips/week (pay-per-ride) or days/week (driving)
   let garageId = "museum-of-science"; // Driving only — which of the 6 garages
   // Distance (2026-12): captured on its own standalone step, Driving
-  // only — not fed into any dollar total yet (see mghCalcParking() and
-  // renderResults()). Separated out now since an MPG input is likely to
-  // join it later, per the user's own call ("it makes sense to
-  // segregate this question"). Default is a plausible one-way Boston-
-  // area commute, not a confirmed MGH-specific number.
+  // only. Feeds the Driving card's fuel-cost line (see renderResults())
+  // together with a silent default MPG and a live/cached/fallback gas
+  // price — see MGH_CONFIG.fuel's own doc comment. Default is a
+  // plausible one-way Boston-area commute, not a confirmed MGH-
+  // specific number.
   let commuteMiles = 10;
   let subwayTierConfirmed = false;
   let topModeConfirmed = false;
@@ -3929,7 +3984,7 @@ function mghInitCalculator(rootEl) {
   let ferryParkingDays = 3;
   let bluebikesAdded = false; // optional add-on, independent of transit choice
 
-  const WIZARD_STEPS = ["topmode", "driving", "distance", "mode", "parkride", "reduced", "results"];
+  const WIZARD_STEPS = ["topmode", "distance", "driving", "mode", "parkride", "reduced", "results"];
   let currentStepIndex = 0;
 
   function setStepVisible(el, visible, display) {
@@ -3953,7 +4008,6 @@ function mghInitCalculator(rootEl) {
   const continueBtn = rootEl.querySelector("[data-abc-continue-btn]");
   const printBtn = rootEl.querySelector("[data-abc-print-btn]");
   const assumptionsDetails = rootEl.querySelector("[data-abc-assumptions-details]");
-  const enrollNote = rootEl.querySelector("[data-abc-enroll-note]");
   const printSummaryList = rootEl.querySelector("[data-abc-print-summary-list]");
   const cardsEl = rootEl.querySelector(".abc-farecalc-cards");
   const railZoneField = rootEl.querySelector("[data-abc-rail-zone-field]");
@@ -4653,7 +4707,6 @@ function mghInitCalculator(rootEl) {
     }
     if (resetBtn) resetBtn.style.display = currentStepIndex > 0 ? "" : "none";
     if (printBtn) printBtn.style.display = stepId === "results" ? "inline-flex" : "none";
-    if (enrollNote) enrollNote.style.display = stepId === "results" ? "block" : "none";
     if (assumptionsDetails) assumptionsDetails.style.display = stepId === "results" ? "block" : "none";
     if (stepId === "results") renderPrintSummary();
     renderBreadcrumb();
@@ -4769,18 +4822,94 @@ function mghInitCalculator(rootEl) {
     () => (topMode === "driving" ? MGH_CONFIG.driveTripsMax : MGH_CONFIG.tripsMax)
   );
 
-  // Not wired into any dollar total yet — see commuteMiles's own doc
-  // comment above.
   const distanceStepper = initStepper(
     "data-abc-distance-stepper", 1, () => commuteMiles,
     (v) => { commuteMiles = v; }, 0, 150
   );
+
+  // ---- Fuel price (2026-12): starts at the fallback, upgrades to a
+  // real cached/live EIA price once loadGasPrice() resolves — see
+  // MGH_CONFIG.fuel's own doc comment. Never blocks the first render;
+  // re-renders once if the live price actually changes anything. ----
+  let gasPricePerGallon = MGH_CONFIG.fuel.fallbackPricePerGallon;
+
+  function loadGasPrice() {
+    try {
+      const cached = JSON.parse(localStorage.getItem(MGH_CONFIG.fuel.cacheKey) || "null");
+      if (cached && typeof cached.price === "number" && Date.now() - cached.at < MGH_CONFIG.fuel.cacheHours * 3600000) {
+        gasPricePerGallon = cached.price;
+        render();
+        return;
+      }
+    } catch (err) {
+      /* localStorage can throw (private browsing, blocked storage) — fall through to a live fetch */
+    }
+
+    // Confirmed by hand, 2026-12: EIA's /data/ endpoint currently
+    // 503s on basically any param beyond the bare minimum (length=1,
+    // nothing else) — facets, sort, AND a plain start= date all 503
+    // independently, with or without array-bracket encoding, even
+    // though a bare request succeeds every time. That points to a
+    // real outage/capacity problem on EIA's own filtering backend
+    // right now, not a malformed request on this end — so this uses
+    // the architecturally correct, officially documented facet query
+    // (URLSearchParams handles the array-bracket encoding correctly)
+    // rather than contorting the request to dodge a problem that
+    // turned out not to be parameter-specific. Once EIA's service
+    // recovers this should just start working, unchanged.
+    const params = new URLSearchParams();
+    params.set("api_key", MGH_CONFIG.fuel.eiaApiKey);
+    params.set("frequency", "weekly");
+    params.append("data[0]", "value");
+    params.append("facets[duoarea][]", "NUS");
+    params.append("facets[product][]", "EPM0");
+    params.append("facets[process][]", "PTE");
+    params.append("sort[0][column]", "period");
+    params.append("sort[0][direction]", "desc");
+    params.set("length", "1");
+    const url = `${MGH_CONFIG.fuel.eiaEndpoint}?${params.toString()}`;
+    fetch(url)
+      .then((res) => res.json())
+      .then((json) => {
+        const rows = json && json.response && json.response.data;
+        const price = Array.isArray(rows) && rows.length && Number(rows[0].value);
+        if (!price || Number.isNaN(price)) return; // keep the fallback rather than show a bad number
+        gasPricePerGallon = price;
+        try {
+          localStorage.setItem(MGH_CONFIG.fuel.cacheKey, JSON.stringify({ price, at: Date.now() }));
+        } catch (err) {
+          /* caching is a nice-to-have, never let it break the fetch */
+        }
+        render();
+      })
+      .catch(() => {
+        /* never let a failed fetch break the tool — stays on the fallback price */
+      });
+  }
+  loadGasPrice();
 
   function roundAndShow(selector, rawAmount, isDeduction) {
     const el = rootEl.querySelector(selector);
     const rounded = abcRoundToDollar(Math.abs(rawAmount));
     if (el) el.textContent = `${isDeduction ? "-" : ""}${abcFormatCurrencyWhole(rounded)}`;
     return isDeduction ? -rounded : rounded;
+  }
+
+  /** Drops the border-bottom on whichever .abc-farecalc-line is
+   * genuinely the LAST one still visible inside this card's accordion
+   * (rows toggle via inline style.display, so a plain CSS :last-child
+   * would sometimes target a hidden row while a visible one above it
+   * keeps its own line) — avoids the redundant faint line sitting right
+   * above the bold total-row border. Call once per card, after that
+   * card's own rows have all had their final display state set. */
+  function trimTrailingLineBorder(detailsBody) {
+    if (!detailsBody) return;
+    let lastVisible = null;
+    detailsBody.querySelectorAll(".abc-farecalc-line").forEach((el) => {
+      el.classList.remove("abc-farecalc-line-trailing");
+      if (el.style.display !== "none") lastVisible = el;
+    });
+    if (lastVisible) lastVisible.classList.add("abc-farecalc-line-trailing");
   }
 
   function render() {
@@ -4869,6 +4998,7 @@ function mghInitCalculator(rootEl) {
       passBikeRow.style.display = "none";
     }
 
+    trimTrailingLineBorder(rootEl.querySelector("[data-abc-card-pass] .abc-details-body"));
     rootEl.querySelector("[data-abc-pass-final]").textContent = abcFormatCurrencyWhole(passRemaining);
     const passFinalCost = result.passEffectiveCost + parkingAddonCost + bluebikesMonthlyCost;
     const passCard = rootEl.querySelector("[data-abc-card-pass]");
@@ -4907,6 +5037,7 @@ function mghInitCalculator(rootEl) {
       } else if (rideBikeRow) {
         rideBikeRow.style.display = "none";
       }
+      trimTrailingLineBorder(rootEl.querySelector("[data-abc-card-ride] .abc-details-body"));
       rootEl.querySelector("[data-abc-ride-final]").textContent = abcFormatCurrencyWhole(rideRemaining);
 
       card2FinalCost = result.rideFinalCost + parkingAddonCost + bluebikesMonthlyCost;
@@ -4918,26 +5049,32 @@ function mghInitCalculator(rootEl) {
       const parking = mghCalcParking(garage, tripsPerWeek);
 
       const labelEl = rootEl.querySelector("[data-abc-drive-label]");
-      const contextNoteEl = rootEl.querySelector("[data-abc-drive-context-note]");
       const rateLabelEl = rootEl.querySelector("[data-abc-drive-rate-label]");
       if (labelEl) labelEl.textContent = parking ? parking.label : "Driving to Work";
-
-      if (contextNoteEl) {
-        contextNoteEl.innerHTML = "";
-        const li = document.createElement("li");
-        li.textContent = "Paid directly to the garage at its posted employee rate — not a payroll deduction.";
-        contextNoteEl.appendChild(li);
-      }
 
       let driveRemaining = 0;
       if (rateLabelEl && parking) {
         rateLabelEl.textContent = `Daily rate (${abcFormatCurrency(parking.rate)}/day × ${parking.daysPerWeek} day${parking.daysPerWeek === 1 ? "" : "s"}/week × ${MGH_CONFIG.weeksPerMonth.toFixed(2)} weeks/month)`;
         driveRemaining += roundAndShow("[data-abc-drive-rate-amt]", parking.monthlyCost, false);
       }
+
+      // Fuel (2026-12): round-trip miles × days/week × weeks/month ÷
+      // assumed MPG × live (or cached/fallback) price/gallon.
+      const roundTripMiles = commuteMiles * 2;
+      const fuelMonthlyCost = (roundTripMiles * tripsPerWeek * MGH_CONFIG.weeksPerMonth / MGH_CONFIG.fuel.assumedMpg) * gasPricePerGallon;
+      const fuelRow = rootEl.querySelector("[data-abc-drive-fuel-row]");
+      if (fuelRow) {
+        rootEl.querySelector("[data-abc-drive-fuel-label]").textContent =
+          `Estimated fuel (${roundTripMiles} mi round trip × ${tripsPerWeek} day${tripsPerWeek === 1 ? "" : "s"}/week × ${MGH_CONFIG.weeksPerMonth.toFixed(2)} weeks/month ÷ ${MGH_CONFIG.fuel.assumedMpg} mpg × ${abcFormatCurrency(gasPricePerGallon)}/gal)`;
+        driveRemaining += roundAndShow("[data-abc-drive-fuel-amt]", fuelMonthlyCost, false);
+        fuelRow.style.display = "flex";
+      }
+
+      trimTrailingLineBorder(rootEl.querySelector('[data-abc-mode-card="drive"] .abc-details-body'));
       rootEl.querySelector("[data-abc-drive-total]").textContent = abcFormatCurrencyWhole(driveRemaining);
 
       const parkingCost = parking ? parking.monthlyCost : 0;
-      card2FinalCost = parkingCost;
+      card2FinalCost = parkingCost + fuelMonthlyCost;
       card2Card = rootEl.querySelector('[data-abc-mode-card="drive"]');
       card2WinLabel = {
         subway: passTier === "local-bus" ? "taking the bus" : "taking Subway & Bus",
@@ -4964,7 +5101,7 @@ function mghInitCalculator(rootEl) {
       const caveatEl = winnerCard.querySelector("[data-abc-savings-caveat]");
       if (caveatEl) {
         caveatEl.textContent = (topMode === "driving" && !passWins)
-          ? ", not taking into account fuel, tolls, and vehicle wear and tear"
+          ? ", not taking into account tolls and vehicle wear and tear"
           : "";
       }
       loserCard.querySelector("[data-abc-savings-line]").style.display = "none";

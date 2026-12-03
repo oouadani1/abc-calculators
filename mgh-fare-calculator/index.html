@@ -132,10 +132,10 @@
 
       <!-- Distance (2026-12): its own standalone step, Driving only —
            separated out since an MPG input is likely to join it later.
-           Not wired into any dollar total yet — see commuteMiles's own
-           doc comment in calculator.js. -->
+           Feeds the Driving card's fuel-cost line — see commuteMiles's
+           own doc comment in calculator.js. -->
       <div class="abc-farecalc-field-group" data-abc-distance-field style="display: none;">
-        <p class="abc-question">About how many miles is your one-way commute to 55 Fruit Street?</p>
+        <p class="abc-question">About how many miles is your one-way drive to 55 Fruit Street?</p>
         <div class="abc-input-row">
           <div class="abc-field" style="flex-basis: 100%;">
             <div class="abc-farecalc-stepper abc-farecalc-count-stepper" data-abc-distance-stepper>
@@ -181,7 +181,7 @@
                     <span class="abc-farecalc-blob"></span>
                   </span>
                 </span>
-                <span class="abc-farecalc-blob-label">Ferry</span>
+                <span class="abc-farecalc-blob-label">Hingham/Hull Ferry</span>
               </button>
             </div>
           </div>
@@ -436,13 +436,16 @@
       <div class="abc-card abc-farecalc-drive-card" data-abc-mode-card="drive" style="display: none;">
         <span class="abc-badge" data-abc-badge>Recommended for you</span>
         <h3 data-abc-drive-label>Driving to Work</h3>
-        <ul class="abc-farecalc-line-notes" data-abc-drive-context-note></ul>
         <details class="abc-details abc-farecalc-card-details" open>
           <summary>See how we calculated this</summary>
           <div class="abc-details-body">
             <div class="abc-farecalc-line">
               <span data-abc-drive-rate-label>Daily rate</span>
               <span data-abc-drive-rate-amt>$0.00</span>
+            </div>
+            <div class="abc-farecalc-line" data-abc-drive-fuel-row style="display: none;">
+              <span data-abc-drive-fuel-label>Estimated fuel</span>
+              <span data-abc-drive-fuel-amt>$0.00</span>
             </div>
           </div>
         </details>
@@ -457,14 +460,6 @@
 
     </div>
 
-    <!-- No enroll-CTA buttons yet (2026-12 rough build) — Ask My HR is
-         presumed to be an internal portal with no public URL to link
-         to, unlike BU's public Edenred page. Plain-text reminder only;
-         revisit once MGH/MGB confirms how staff should actually enroll. -->
-    <p class="abc-farecalc-enroll-note" data-abc-enroll-note style="display: none;">
-      Enroll in or change your MGB transit benefit through Ask My HR by the 9th of the month for the following month.
-    </p>
-
     <details class="abc-details" data-abc-assumptions-details style="display: none;">
       <summary>Where we got these numbers</summary>
       <div class="abc-details-body">
@@ -477,7 +472,6 @@
           <li>Ferry is limited to the Hingham/Hull route for now — MGB's own benefit email names only "the Hingham boat pass" as a subsidized product. Other MBTA ferry routes may be added once MGH confirms whether they should be.</li>
           <li>"Will you drive and park at a station?" (Subway & Bus, Commuter Rail, or the Hingham/Hull ferry terminal) adds that station's real MBTA weekday parking rate &times; the number of days a week you enter — at the full, unsubsidized rate, on whichever side of the comparison applies. Unlike this project's BU calculator, no parking subsidy is applied here; MGB hasn't confirmed one, so this is simply the real added cost of that commute pattern. Only stations with MBTA parking are in these lists.</li>
           <li>Driving estimates use each garage's posted daily employee rate &times; the number of days a week you enter, paid directly to the garage rather than through a payroll deduction — so unlike this project's BU calculator, no pre-tax savings are shown here.</li>
-          <li>Bluebikes membership, if added, is MBTA-independent: MGH's discounted $73.50/year rate ($6.13/month) is simply added on top of whichever card you're comparing. The sign-up program code isn't published yet as of this build — use your MGH employee email to register once it is.</li>
           <li>Every dollar amount on this page is rounded to the nearest whole dollar for readability. The math underneath is exact; rounding only changes what's displayed, not what's calculated.</li>
         </ul>
       </div>
