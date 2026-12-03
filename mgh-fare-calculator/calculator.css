@@ -77,15 +77,22 @@
   --abc-farecalc-help-blue: #2B6CB0;
   --abc-farecalc-help-blue-tint: #EAF2FB;
 
-  /* --mgh-mint is kept only as a legible-on-white fallback; every actual
-     fill (pills, steppers, badges) uses --mgh-mint-bright, paired with
-     --mgh-ink (dark ink) wherever it's used as a background. NOT a
-     confirmed MGH/MGB brand color — inherited verbatim from BU's own
-     fork as a placeholder (see the file header note); swap these 4
-     values once a real MGH/MGB accent is confirmed. */
-  --mgh-mint: #0B8A5C;
-  --mgh-mint-bright: #70FFC8;
-  --mgh-mint-tint: #E3FBF2;
+  /* 2026-12: #038BAF confirmed by the user as MGH/MGB's real accent
+     color (sampled from their logo), superseding the placeholder mint
+     this fork started with. --mgh-mint-bright is that exact value,
+     used for every actual fill (pills, steppers, badges); --mgh-mint
+     is a darkened same-hue shade for plain-text-on-white (links, the
+     "MGB subsidy" line) since the bright fill fails text contrast;
+     --mgh-mint-tint is a pale same-hue tint for light backgrounds.
+     --mgh-ink stays BU's original dark ink — it's the generic body-text
+     color used throughout this file, unrelated to the accent swap. Text
+     sitting ON TOP of --mgh-mint-bright now uses white, not --mgh-ink
+     (see --abc-farecalc-accent-text below) — this teal is noticeably
+     darker/more saturated than BU's pastel mint, which is specifically
+     why BU's fork used dark ink there instead of white. */
+  --mgh-mint: #025C73;
+  --mgh-mint-bright: #038BAF;
+  --mgh-mint-tint: #E0F5F9;
   --mgh-ink: #212121;
   /* The dual-cost bubble's constant track color (2026-11, iOS-toggle-
      inspired redesign) — always this from first render onward, never
@@ -101,7 +108,7 @@
 .abc-farecalc {
   --abc-farecalc-accent: var(--mgh-mint-bright);
   --abc-farecalc-accent-tint: var(--mgh-mint-tint);
-  --abc-farecalc-accent-text: var(--mgh-ink);
+  --abc-farecalc-accent-text: #fff;
 }
 
 .abc-farecalc.abc-theme-rail {
@@ -793,7 +800,7 @@ label.abc-question {
   top: -10px;
   right: -8px;
   background: var(--mgh-mint-bright);
-  color: var(--mgh-ink);
+  color: #fff;
   font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -934,7 +941,7 @@ label.abc-question {
   margin-left: auto;
   border: 2px solid var(--mgh-mint-bright);
   background: var(--mgh-mint-bright);
-  color: var(--mgh-ink);
+  color: #fff;
 }
 
 .abc-farecalc-nav-continue:hover {
@@ -1242,7 +1249,7 @@ label.abc-question {
 .abc-farecalc-promo-days {
   flex-shrink: 0;
   background: var(--mgh-mint-bright);
-  color: var(--mgh-ink);
+  color: #fff;
   font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -1419,7 +1426,7 @@ label.abc-question {
   .abc-farecalc-btn-subway:hover {
     animation: none;
     background: var(--mgh-mint-bright);
-    color: var(--mgh-ink);
+    color: #fff;
   }
   .abc-farecalc-blob-btn:hover .abc-farecalc-blob {
     transition: none;
@@ -1654,7 +1661,7 @@ label.abc-question {
   top: 15px;
   width: 19px;
   height: 36px;
-  border: solid var(--mgh-ink);
+  border: solid #fff;
   border-width: 0 6px 6px 0;
   transform: rotate(45deg);
 }
@@ -1910,7 +1917,7 @@ label.abc-question {
 
 .abc-farecalc-cards .abc-card-winner .abc-badge {
   background: var(--mgh-mint-bright);
-  color: var(--mgh-ink);
+  color: #fff;
 }
 
 .abc-farecalc-cards .abc-card-winner .abc-farecalc-line-final span:last-child {
@@ -1982,29 +1989,31 @@ label.abc-question {
 }
 
 /* ============================================================
-   BU-only additions: Subway & Bus pass-tier pop-out, Reduced Fare
-   checkbox, station autocomplete, Drive route + parking cards, logo.
+   MGH-only additions: Subway & Bus pass-tier pop-out, Reduced Fare
+   checkbox, station autocomplete, Drive garage picker, footer logo.
    None of this exists in the other fare calculators.
    ============================================================ */
 
-/* ---- Selected pills use BU's exact sampled accent (#70FFC8), not a
-   darkened version — dark ink text instead of white, since that bright a
-   green fails contrast badly with white-on-top. Covers every pill in the
-   tool except Commuter Rail's own route button, which keeps MBTA's
-   official purple (real line identity, not institution branding) via its
-   own rule above. One rule covers Subway & Bus / Drive route pills, the
-   pass-tier pop-out, campus/garage pickers, and the CRC zone pills, so
-   there's a single color to change later rather than five. ---- */
+/* ---- Selected pills use MGH's own accent (#038BAF) — white text, not
+   dark ink, since this teal is dark/saturated enough that white reads
+   more reliably on top of it (BU's fork used dark ink here because its
+   pastel mint was too LIGHT for white text; that reasoning doesn't carry
+   over). Covers every pill in the tool except Commuter Rail's own route
+   button, which keeps MBTA's official purple (real line identity, not
+   institution branding) via its own rule above. One rule covers Subway
+   & Bus / Drive route pills, the pass-tier pop-out, and the garage
+   picker, so there's a single color to change later rather than
+   several. ---- */
 .abc-farecalc .abc-choice-grid[data-abc-touched] .abc-choice-button.abc-active:not(.abc-farecalc-btn-rail):not(.abc-farecalc-btn-ferry):not([data-abc-ferry-route-select]) {
   background: var(--mgh-mint-bright);
   border-color: var(--mgh-mint-bright);
-  color: var(--mgh-ink);
+  color: #fff;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .abc-farecalc-btn-subway:hover {
     animation: abc-farecalc-line-swipe-bu 0.9s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-    color: var(--mgh-ink);
+    color: #fff;
   }
   .abc-farecalc .abc-choice-button:not(.abc-farecalc-btn-rail):not(.abc-farecalc-btn-ferry):not([data-abc-ferry-route-select]):hover {
     border-color: var(--mgh-mint-bright);
@@ -2039,6 +2048,25 @@ label.abc-question {
 .abc-choice-grid-3 > .abc-choice-button {
   flex: 1 1 0;
   text-align: center;
+}
+
+/* 6 garage names, 2 rows of 3 (2026-12 follow-up — the plain
+   .abc-choice-grid's natural wrap gave uneven rows since the names
+   vary in length). flex-basis: 33.333% with the parent's own `gap`
+   reliably fits exactly 3 per row in evergreen browsers (gap is
+   excluded from the available-space calc for percentage flex-basis).
+   Smaller text so the longer names ("Cambridgeside Galleria Garage")
+   don't force an oddly tall pill relative to its 2 shorter neighbors. */
+.abc-farecalc-garage-grid > .abc-choice-button {
+  flex: 1 1 33.333%;
+  text-align: center;
+  font-size: 0.82em;
+}
+
+@container abc-calc (max-width: 480px) {
+  .abc-farecalc-garage-grid > .abc-choice-button {
+    flex-basis: 100%;
+  }
 }
 
 /* ---- Station autocomplete (employee mode, Commuter Rail; Drive mode's
@@ -2164,10 +2192,13 @@ label.abc-question {
   display: none;
 }
 
-/* ---- Footer credit line: no MGH/MGB logo asset in hand yet (BU's
-   logo doesn't belong here), so this is plain-text attribution only,
-   same border-top treatment as BU's fork used above its own logo. ---- */
+/* ---- Footer logo: same layout BU's fork uses (logo left, credit text
+   right), now with MGH/MGB's own square mark (2026-12). ---- */
 .abc-farecalc-footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--abc-space-md);
   margin-top: var(--abc-space-lg);
   padding-top: var(--abc-space-md);
   border-top: 1px solid var(--abc-border);
@@ -2185,6 +2216,20 @@ label.abc-question {
 .abc-farecalc-credit-link {
   color: var(--mgh-mint);
   text-decoration: underline;
+}
+
+.abc-farecalc-footer img {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+}
+
+@container abc-calc (max-width: 480px) {
+  .abc-farecalc-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 @container abc-calc (max-width: 480px) {
