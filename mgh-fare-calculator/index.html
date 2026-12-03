@@ -35,6 +35,12 @@
     <div class="abc-farecalc-title-row">
       <h2 class="abc-title abc-farecalc-title">How much can I save with MGH's MBTA&nbsp;Benefits?</h2>
       <div class="abc-farecalc-title-actions">
+        <button type="button" class="abc-farecalc-icon-btn" data-abc-reset-btn aria-label="Start over" title="Start over" style="display: none;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7" />
+            <path d="M3 4v5h5" />
+          </svg>
+        </button>
         <div class="abc-farecalc-lightbulb-wrap">
           <button type="button" class="abc-farecalc-lightbulb-btn" data-abc-bus-pilot-toggle aria-label="Did you know?" aria-expanded="false" aria-haspopup="true" style="display: none;">
             <svg class="abc-farecalc-lightbulb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -53,12 +59,6 @@
             <p>For 6 months, the MBTA Express Bus will now only cost $1.70 ($0.85 with reduced fare). Transfers will also be free for two-hours! <a href="https://www.mbta.com/FallFarePilots" target="_blank" rel="noopener">Details on MBTA's&nbsp;site</a>.</p>
           </div>
         </div>
-        <button type="button" class="abc-farecalc-icon-btn" data-abc-reset-btn aria-label="Start over" title="Start over" style="display: none;">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 12a9 9 0 1 0 3-6.7" />
-            <path d="M3 4v5h5" />
-          </svg>
-        </button>
       </div>
     </div>
     <p class="abc-subtitle">Mass General Brigham provides a 50% monthly transit subsidy for regular staff. This calculator helps 55 Fruit Street staff compare that subsidy to the monthly cost of driving and parking nearby, or paying per ride.</p>
@@ -214,6 +214,100 @@
         </div>
       </div>
 
+      <!-- Park-and-ride (2026-12 restore): its own "parkride" step, one
+           of the 3 blocks below shown at a time depending on `mode` —
+           see wizardStepApplies()/update*ParkingFieldVisibility() in
+           calculator.js. No subsidy claimed here, just the real MBTA
+           rate — see mghCalcStationParking()'s doc comment. -->
+      <div class="abc-farecalc-field-group" data-abc-rapid-station-parking-field style="display: none;">
+        <div class="abc-farecalc-question-row">
+          <p class="abc-question">Will you drive to and park at a T station?</p>
+          <div class="abc-farecalc-hint-wrap" data-abc-hint>
+            <button type="button" class="abc-farecalc-hint-btn" data-abc-hint-toggle aria-label="More info" aria-expanded="false" aria-haspopup="true"><span class="abc-farecalc-hint-icon">?</span></button>
+            <div class="abc-callout abc-farecalc-hint-popover" data-abc-hint-popover style="display: none;">
+              <button type="button" class="abc-farecalc-hint-close" data-abc-hint-close aria-label="Close">&times;</button>
+              <p>This adds the real MBTA parking rate to your total. Only MBTA stations with park-and-ride lots are shown in this list.</p>
+            </div>
+          </div>
+        </div>
+        <div class="abc-choice-grid">
+          <button type="button" class="abc-choice-button" data-abc-rapid-station-parking-select="yes">Yes</button>
+          <button type="button" class="abc-choice-button abc-active" data-abc-rapid-station-parking-select="no">No</button>
+        </div>
+
+        <div class="abc-farecalc-combobox abc-farecalc-rapid-station-input-wrap" data-abc-rapid-station-field style="display: none;">
+          <input class="abc-select abc-farecalc-station-input" id="abc-farecalc-rapid-station" type="text" role="combobox" aria-expanded="false" aria-controls="abc-farecalc-rapid-station-listbox" aria-autocomplete="list" data-abc-rapid-station-input placeholder="Start typing your station&hellip;" autocomplete="off" aria-label="Which station do you park at?" />
+          <ul class="abc-farecalc-combobox-listbox" id="abc-farecalc-rapid-station-listbox" role="listbox" data-abc-rapid-station-listbox hidden></ul>
+        </div>
+
+        <div class="abc-farecalc-station-parking-days" data-abc-rapid-station-parking-days-field style="display: none;">
+          <label class="abc-question" for="abc-farecalc-rapid-station-parking-days">How many days a week will you park there?</label>
+          <div class="abc-farecalc-stepper abc-farecalc-count-stepper" data-abc-rapid-station-parking-days-stepper>
+            <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-minus aria-label="Decrease by 1">&minus;</button>
+            <div class="abc-farecalc-stepper-value-wrap">
+              <input type="number" class="abc-farecalc-stepper-input" id="abc-farecalc-rapid-station-parking-days" data-abc-stepper-value min="0" max="7" value="3" inputmode="numeric" aria-label="How many days a week will you drive and park at this station?" />
+            </div>
+            <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-plus aria-label="Increase by 1">+</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="abc-farecalc-field-group" data-abc-station-parking-field style="display: none;">
+        <div class="abc-farecalc-question-row">
+          <p class="abc-question">Will you drive to and park at this station?</p>
+          <div class="abc-farecalc-hint-wrap" data-abc-hint>
+            <button type="button" class="abc-farecalc-hint-btn" data-abc-hint-toggle aria-label="More info" aria-expanded="false" aria-haspopup="true"><span class="abc-farecalc-hint-icon">?</span></button>
+            <div class="abc-callout abc-farecalc-hint-popover" data-abc-hint-popover style="display: none;">
+              <button type="button" class="abc-farecalc-hint-close" data-abc-hint-close aria-label="Close">&times;</button>
+              <p>This adds the real MBTA parking rate for this station to your total.</p>
+            </div>
+          </div>
+        </div>
+        <div class="abc-choice-grid">
+          <button type="button" class="abc-choice-button" data-abc-station-parking-select="yes">Yes</button>
+          <button type="button" class="abc-choice-button abc-active" data-abc-station-parking-select="no">No</button>
+        </div>
+
+        <div class="abc-farecalc-station-parking-days" data-abc-station-parking-days-field style="display: none;">
+          <label class="abc-question" for="abc-farecalc-station-parking-days">How many days a week will you park there?</label>
+          <div class="abc-farecalc-stepper abc-farecalc-count-stepper" data-abc-station-parking-days-stepper>
+            <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-minus aria-label="Decrease by 1">&minus;</button>
+            <div class="abc-farecalc-stepper-value-wrap">
+              <input type="number" class="abc-farecalc-stepper-input" id="abc-farecalc-station-parking-days" data-abc-stepper-value min="0" max="7" value="3" inputmode="numeric" aria-label="How many days a week will you drive and park at this station?" />
+            </div>
+            <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-plus aria-label="Increase by 1">+</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="abc-farecalc-field-group" data-abc-ferry-parking-field style="display: none;">
+        <div class="abc-farecalc-question-row">
+          <p class="abc-question">Will you drive to and park at the ferry terminal?</p>
+          <div class="abc-farecalc-hint-wrap" data-abc-hint>
+            <button type="button" class="abc-farecalc-hint-btn" data-abc-hint-toggle aria-label="More info" aria-expanded="false" aria-haspopup="true"><span class="abc-farecalc-hint-icon">?</span></button>
+            <div class="abc-callout abc-farecalc-hint-popover" data-abc-hint-popover style="display: none;">
+              <button type="button" class="abc-farecalc-hint-close" data-abc-hint-close aria-label="Close">&times;</button>
+              <p>This adds the real MBTA parking rate at the Hingham Shipyard terminal to your total.</p>
+            </div>
+          </div>
+        </div>
+        <div class="abc-choice-grid">
+          <button type="button" class="abc-choice-button" data-abc-ferry-parking-select="yes">Yes</button>
+          <button type="button" class="abc-choice-button abc-active" data-abc-ferry-parking-select="no">No</button>
+        </div>
+
+        <div class="abc-farecalc-station-parking-days" data-abc-ferry-parking-days-field style="display: none;">
+          <label class="abc-question" for="abc-farecalc-ferry-parking-days">How many days a week will you park there?</label>
+          <div class="abc-farecalc-stepper abc-farecalc-count-stepper" data-abc-ferry-parking-days-stepper>
+            <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-minus aria-label="Decrease by 1">&minus;</button>
+            <div class="abc-farecalc-stepper-value-wrap">
+              <input type="number" class="abc-farecalc-stepper-input" id="abc-farecalc-ferry-parking-days" data-abc-stepper-value min="0" max="7" value="3" inputmode="numeric" aria-label="How many days a week will you drive and park at the ferry terminal?" />
+            </div>
+            <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-plus aria-label="Increase by 1">+</button>
+          </div>
+        </div>
+      </div>
+
       <div class="abc-farecalc-field-group" data-abc-reduced-fare-field>
         <div class="abc-input-row">
           <div class="abc-field" style="flex-basis: 100%;">
@@ -250,6 +344,10 @@
               <span>Reduced Fare discount</span>
               <span data-abc-ride-reduced-amt>-$0.00</span>
             </div>
+            <div class="abc-farecalc-line" data-abc-ride-station-parking-row style="display: none;">
+              <span data-abc-ride-station-parking-label>MBTA station parking</span>
+              <span data-abc-ride-station-parking-amt>$0.00</span>
+            </div>
           </div>
         </details>
         <div class="abc-farecalc-line abc-farecalc-line-final">
@@ -284,6 +382,10 @@
             <div class="abc-farecalc-line abc-farecalc-line-subsidy">
               <span>MGB subsidy (50%)</span>
               <span data-abc-pass-subsidy-amt>$0.00</span>
+            </div>
+            <div class="abc-farecalc-line" data-abc-pass-station-parking-row style="display: none;">
+              <span data-abc-pass-station-parking-label>MBTA station parking</span>
+              <span data-abc-pass-station-parking-amt>$0.00</span>
             </div>
           </div>
         </details>
@@ -332,12 +434,13 @@
       <summary>Where we got these numbers</summary>
       <div class="abc-details-body">
         <ul class="abc-farecalc-assumptions">
-          <li>This is a rough first version of this tool, built to demo the core comparison — some features in this project's other calculators (MBTA station park-and-ride, Bluebikes, pre-tax savings) aren't modeled here yet, either because the matching MGH/MGB benefit hasn't been confirmed or because this build intentionally started simple. Treat this as a helpful estimate, not a guarantee.</li>
+          <li>This is a rough first version of this tool, built to demo the core comparison — some features in this project's other calculators (Bluebikes, pre-tax savings) aren't modeled here yet, either because the matching MGH/MGB benefit hasn't been confirmed or because this build intentionally started simple. Treat this as a helpful estimate, not a guarantee.</li>
           <li>Fares and rates are from mbta.com, checked 2026-10-01, and from MGH Parking Services (garage rates) and Mass General Brigham's transit benefit (both 2026-12). MGB covers a fixed 50% of the pass cost through Ask My HR for eligible staff. That rate isn't adjustable here because it isn't adjustable in the actual benefit. MGB's subsidy only applies to the Monthly Pass, not Pay-Per-Ride, which always shows the full MBTA price.</li>
           <li>Round-trips per week can model any pattern (weekend-only, midday-only, more than 5 round-trips, an odd one-way errand counted as its own round-trip), not just a standard weekday commute.</li>
           <li>Monthly totals convert a weekly number using 4.33 weeks per month (52 weeks a year &divide; 12). Pay-Per-Ride's total is your one-way fare &times; (round-trips &times; 2 one-way rides) &times; 4.33; Monthly Pass is simply MBTA's current sticker price. Reduced Fare and the Commuter Rail promo each use their own price schedule, broken out as their own line.</li>
           <li>Commuter Rail Pay-Per-Ride also adds a one-way Subway &amp; Bus fare per trip, since a CR Monthly Pass includes unlimited subway/bus system-wide but paying per ride on CR doesn't. The only exception is the Framingham/Worcester Line (Worcester through Lansdowne/Boston Landing), whose riders can reach downtown Boston directly without a subway/bus transfer.</li>
           <li>Ferry is limited to the Hingham/Hull route for now — MGB's own benefit email names only "the Hingham boat pass" as a subsidized product. Other MBTA ferry routes may be added once MGH confirms whether they should be.</li>
+          <li>"Will you drive and park at a station?" (Subway & Bus, Commuter Rail, or the Hingham/Hull ferry terminal) adds that station's real MBTA weekday parking rate &times; the number of days a week you enter — at the full, unsubsidized rate, on whichever side of the comparison applies. Unlike this project's BU calculator, no parking subsidy is applied here; MGB hasn't confirmed one, so this is simply the real added cost of that commute pattern. Only stations with MBTA parking are in these lists.</li>
           <li>Driving estimates use each garage's posted daily employee rate &times; the number of days a week you enter, paid directly to the garage rather than through a payroll deduction — so unlike this project's BU calculator, no pre-tax savings are shown here.</li>
           <li>Every dollar amount on this page is rounded to the nearest whole dollar for readability. The math underneath is exact; rounding only changes what's displayed, not what's calculated.</li>
         </ul>

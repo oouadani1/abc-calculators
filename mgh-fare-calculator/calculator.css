@@ -2052,20 +2052,27 @@ label.abc-question {
 
 /* 6 garage names, 2 rows of 3 (2026-12 follow-up — the plain
    .abc-choice-grid's natural wrap gave uneven rows since the names
-   vary in length). flex-basis: 33.333% with the parent's own `gap`
-   reliably fits exactly 3 per row in evergreen browsers (gap is
-   excluded from the available-space calc for percentage flex-basis).
-   Smaller text so the longer names ("Cambridgeside Galleria Garage")
-   don't force an oddly tall pill relative to its 2 shorter neighbors. */
+   vary in length). CSS Grid instead of flex-basis math: a flex
+   percentage basis of 33.333% actually overflowed to 2-per-row in
+   real Chromium, since gap IS subtracted from each item's available
+   space there (not excluded, as an earlier version of this comment
+   assumed) — grid's explicit 3-column track sidesteps that math
+   entirely. Overrides .abc-choice-grid's own display:flex (same
+   specificity, later in the cascade, so this wins). Smaller text so
+   the longer names ("Cambridgeside Galleria Garage") don't force an
+   oddly tall pill relative to its 2 shorter neighbors. */
+.abc-farecalc-garage-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .abc-farecalc-garage-grid > .abc-choice-button {
-  flex: 1 1 33.333%;
   text-align: center;
-  font-size: 0.82em;
 }
 
 @container abc-calc (max-width: 480px) {
-  .abc-farecalc-garage-grid > .abc-choice-button {
-    flex-basis: 100%;
+  .abc-farecalc-garage-grid {
+    grid-template-columns: 1fr;
   }
 }
 

@@ -120,7 +120,11 @@ const MGH_CONFIG = {
     { id: "cr-zone-8", label: "Zone 8", group: "rail", oneWayFare: 12.25, monthlyPrice: 388.00, reducedOneWayFare: 6.00, reducedMonthlyPrice: 190.00 },
     { id: "cr-zone-9", label: "Zone 9", group: "rail", oneWayFare: 12.75, monthlyPrice: 406.00, reducedOneWayFare: 6.25, reducedMonthlyPrice: 199.00 },
     { id: "cr-zone-10", label: "Zone 10", group: "rail", oneWayFare: 13.25, monthlyPrice: 426.00, reducedOneWayFare: 6.50, reducedMonthlyPrice: 209.00 },
-    { id: "ferry-hingham-hull", label: "Hingham/Hull Ferry", group: "ferry", oneWayFare: 9.75, monthlyPrice: 319.00, reducedOneWayFare: 4.85, reducedMonthlyPrice: 164.00 },
+    // Hingham Shipyard (this route's actual ferry terminal) is $2/day on
+    // mbta.com/parking/stations-and-rates, same confirmed rate BU's
+    // fork uses — reused verbatim since it's a real MBTA fact, not an
+    // MGB-specific one.
+    { id: "ferry-hingham-hull", label: "Hingham/Hull Ferry", group: "ferry", oneWayFare: 9.75, monthlyPrice: 319.00, reducedOneWayFare: 4.85, reducedMonthlyPrice: 164.00, parkingRate: 2.00 },
   ],
 };
 
@@ -309,6 +313,42 @@ const MBTA_CR_STATIONS = [
   { label: "Wyoming Hill", zoneId: "cr-zone-1", parkingRate: 5.00 },
 ];
 
+/* Rapid transit (subway/bus) park-and-ride stations — real, system-wide
+ * MBTA reference data, reused verbatim from BU's fork (same source:
+ * mbta.com/parking/stations-and-rates, 2026-10). Limited to stations
+ * with a real flat daily rate, same scope BU's fork uses. No MGB-
+ * specific parking subsidy is claimed here (unlike BU's confirmed 50%
+ * parking subsidy) — this is just the real MBTA rate, added as a plain
+ * cost, per the user's 2026-12 call ("it is fair and realistic to
+ * incorporate that," even though it raises transit's total cost). */
+const MBTA_RAPID_STATIONS = [
+  { label: "Alewife", parkingRate: 9.00 },
+  { label: "Beachmont", parkingRate: 5.00 },
+  { label: "Braintree", parkingRate: 9.00 },
+  { label: "Chestnut Hill", parkingRate: 9.00 },
+  { label: "Eliot", parkingRate: 9.00 },
+  { label: "Forest Hills", parkingRate: 9.00 },
+  { label: "Malden Center", parkingRate: 7.50 },
+  { label: "Mattapan", parkingRate: 2.00 },
+  { label: "North Quincy", parkingRate: 5.00 },
+  { label: "Oak Grove", parkingRate: 9.00 },
+  { label: "Orient Heights", parkingRate: 5.00 },
+  { label: "Quincy Adams", parkingRate: 9.00 },
+  { label: "Riverside", parkingRate: 6.00 },
+  { label: "Savin Hill", parkingRate: 7.50 },
+  { label: "Suffolk Downs", parkingRate: 2.50 },
+  { label: "Sullivan Square", parkingRate: 9.00 },
+  { label: "Waban", parkingRate: 9.00 },
+  { label: "Wellington", parkingRate: 5.00 },
+  { label: "Wollaston", parkingRate: 6.00 },
+  { label: "Wonderland", parkingRate: 7.00 },
+  { label: "Woodland", parkingRate: 6.00 },
+];
+
+function mghGetRapidStation(label) {
+  return MBTA_RAPID_STATIONS.find((s) => s.label === label);
+}
+
 /* ------------------------------------------------------------
    3. CALC LOGIC
    Pure functions: config + inputs in, numbers out. No DOM access.
@@ -441,6 +481,21 @@ function mghCalcParking(selection, daysPerWeek) {
   return { label: selection.label, monthlyCost: selection.dailyRate * daysPerWeek * MGH_CONFIG.weeksPerMonth, preTax: selection.preTax, rate: selection.dailyRate, daysPerWeek };
 }
 
+/** MBTA station park-and-ride cost, for someone who drives and parks at
+ * a T/CR/ferry station instead of walking/biking/getting dropped off —
+ * an ADD-ON to the pass/ride total, not a discount on it. Unlike BU's
+ * buCalcStationParkingSubsidy(), this does NOT apply any subsidy — MGB
+ * hasn't confirmed a parking subsidy the way BU's 50% one is confirmed,
+ * so this is just the plain, real MBTA rate (2026-12, restored after
+ * being cut from the first rough pass — "it is fair and realistic to
+ * incorporate that" even though it raises transit's total cost).
+ * Takes a rate directly so the same function serves MBTA_RAPID_STATIONS,
+ * MBTA_CR_STATIONS, and the ferry route's own parkingRate alike. */
+function mghCalcStationParking(parkingRate, daysPerWeek) {
+  if (parkingRate == null || !daysPerWeek) return null;
+  return { rate: parkingRate, daysPerWeek, monthlyCost: parkingRate * daysPerWeek * MGH_CONFIG.weeksPerMonth };
+}
+
 /* ------------------------------------------------------------
    4. UI / RENDER
    ------------------------------------------------------------ */
@@ -458,8 +513,19 @@ function mghInitCalculator(rootEl) {
   let subwayTierConfirmed = false;
   let topModeConfirmed = false;
   let modeConfirmed = false;
+  // Park-and-ride (2026-12, restored after being cut from the first
+  // rough pass — "it is fair and realistic to incorporate that," even
+  // though it raises transit's total cost). No subsidy applied, unlike
+  // BU's confirmed 50% parking subsidy — see mghCalcStationParking()'s
+  // doc comment.
+  let stationParking = false; // Commuter Rail only
+  let stationParkingDays = 3;
+  let rapidStationParking = false; // Subway & Bus only
+  let rapidStationParkingDays = 3;
+  let ferryParking = false; // Ferry only
+  let ferryParkingDays = 3;
 
-  const WIZARD_STEPS = ["topmode", "driving", "mode", "reduced", "results"];
+  const WIZARD_STEPS = ["topmode", "driving", "mode", "parkride", "reduced", "results"];
   let currentStepIndex = 0;
 
   function setStepVisible(el, visible, display) {
@@ -593,8 +659,9 @@ function mghInitCalculator(rootEl) {
   const stationInput = rootEl.querySelector("[data-abc-station-input]");
   const stationListbox = rootEl.querySelector("[data-abc-station-listbox]");
 
-  function initStationCombobox(input, listbox, onChange) {
+  function initStationCombobox(input, listbox, onChange, stationList) {
     if (!input || !listbox) return;
+    const stations = stationList || MBTA_CR_STATIONS;
     let options = [];
     let activeIndex = -1;
 
@@ -625,7 +692,7 @@ function mghInitCalculator(rootEl) {
 
     function openWithQuery(query) {
       const q = query.trim().toLowerCase();
-      const matches = q === "" ? [] : MBTA_CR_STATIONS.map((s) => s.label).filter((label) => label.toLowerCase().includes(q));
+      const matches = q === "" ? [] : stations.map((s) => s.label).filter((label) => label.toLowerCase().includes(q));
       activeIndex = -1;
       renderOptions(matches);
       const shouldOpen = q !== "";
@@ -709,6 +776,133 @@ function mghInitCalculator(rootEl) {
     return employeeRailPassId();
   }
 
+  // ---- Park-and-ride (2026-12 restore): "will you drive and park at a
+  // station?" for Subway & Bus (any MBTA_RAPID_STATIONS entry), Commuter
+  // Rail (the already-picked station, if it has a confirmed MBTA lot),
+  // and Ferry (Hingham/Hull's own confirmed $2/day rate). All three
+  // mirror BU's fork exactly, minus the 50% subsidy line — see
+  // mghCalcStationParking()'s doc comment for why. ----
+  const stationParkingField = rootEl.querySelector("[data-abc-station-parking-field]");
+  const stationParkingButtons = rootEl.querySelectorAll("[data-abc-station-parking-select]");
+  const stationParkingDaysField = rootEl.querySelector("[data-abc-station-parking-days-field]");
+
+  function updateStationParkingFieldVisibility() {
+    if (!stationParkingField) return;
+    const station = mode === "rail" ? mghGetStation(currentStationLabel()) : null;
+    const hasParking = !!(station && station.parkingRate != null);
+    const onStep = WIZARD_STEPS[currentStepIndex] === "parkride" && mode === "rail";
+    setStepVisible(stationParkingField, onStep && hasParking, "block");
+    if (!hasParking && stationParking) {
+      stationParking = false;
+      stationParkingButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcStationParkingSelect === "no"));
+    }
+    setStepVisible(stationParkingDaysField, onStep && hasParking && stationParking, "block");
+  }
+
+  stationParkingButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      stationParking = btn.dataset.abcStationParkingSelect === "yes";
+      stationParkingButtons.forEach((b) => b.classList.toggle("abc-active", b === btn));
+      updateStationParkingFieldVisibility();
+      if (stationParkingDaysStepper) stationParkingDaysStepper.repaint();
+      render();
+    });
+  });
+
+  const rapidStationParkingField = rootEl.querySelector("[data-abc-rapid-station-parking-field]");
+  const rapidStationParkingButtons = rootEl.querySelectorAll("[data-abc-rapid-station-parking-select]");
+  const rapidStationField = rootEl.querySelector("[data-abc-rapid-station-field]");
+  const rapidStationInput = rootEl.querySelector("[data-abc-rapid-station-input]");
+  const rapidStationListbox = rootEl.querySelector("[data-abc-rapid-station-listbox]");
+  const rapidStationParkingDaysField = rootEl.querySelector("[data-abc-rapid-station-parking-days-field]");
+  initStationCombobox(rapidStationInput, rapidStationListbox, render, MBTA_RAPID_STATIONS);
+
+  function currentRapidStationLabel() {
+    return rapidStationInput ? rapidStationInput.value.trim() : "";
+  }
+
+  function updateRapidStationParkingFieldVisibility() {
+    if (!rapidStationParkingField) return;
+    const show = mode === "subway";
+    const onStep = WIZARD_STEPS[currentStepIndex] === "parkride" && show;
+    setStepVisible(rapidStationParkingField, onStep, "block");
+    if (!show && rapidStationParking) {
+      rapidStationParking = false;
+      rapidStationParkingButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcRapidStationParkingSelect === "no"));
+    }
+    setStepVisible(rapidStationField, onStep && rapidStationParking, "block");
+    setStepVisible(rapidStationParkingDaysField, onStep && rapidStationParking, "block");
+  }
+
+  rapidStationParkingButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      rapidStationParking = btn.dataset.abcRapidStationParkingSelect === "yes";
+      rapidStationParkingButtons.forEach((b) => b.classList.toggle("abc-active", b === btn));
+      updateRapidStationParkingFieldVisibility();
+      if (rapidStationParkingDaysStepper) rapidStationParkingDaysStepper.repaint();
+      render();
+    });
+  });
+
+  const ferryParkingField = rootEl.querySelector("[data-abc-ferry-parking-field]");
+  const ferryParkingButtons = rootEl.querySelectorAll("[data-abc-ferry-parking-select]");
+  const ferryParkingDaysField = rootEl.querySelector("[data-abc-ferry-parking-days-field]");
+
+  function updateFerryParkingFieldVisibility() {
+    if (!ferryParkingField) return;
+    const route = mghGetPassOption(FERRY_ROUTE_ID);
+    const hasParking = mode === "ferry" && !!(route && route.parkingRate != null);
+    const onStep = WIZARD_STEPS[currentStepIndex] === "parkride" && hasParking;
+    setStepVisible(ferryParkingField, onStep, "block");
+    if (!hasParking && ferryParking) {
+      ferryParking = false;
+      ferryParkingButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcFerryParkingSelect === "no"));
+    }
+    setStepVisible(ferryParkingDaysField, onStep && ferryParking, "block");
+  }
+
+  ferryParkingButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      ferryParking = btn.dataset.abcFerryParkingSelect === "yes";
+      ferryParkingButtons.forEach((b) => b.classList.toggle("abc-active", b === btn));
+      updateFerryParkingFieldVisibility();
+      if (ferryParkingDaysStepper) ferryParkingDaysStepper.repaint();
+      render();
+    });
+  });
+
+  const stationParkingDaysStepper = initStepper(
+    "data-abc-station-parking-days-stepper", 1, () => stationParkingDays, (v) => { stationParkingDays = v; }, 0,
+    parkRideDaysCap
+  );
+  const rapidStationParkingDaysStepper = initStepper(
+    "data-abc-rapid-station-parking-days-stepper", 1, () => rapidStationParkingDays, (v) => { rapidStationParkingDays = v; }, 0,
+    parkRideDaysCap
+  );
+  const ferryParkingDaysStepper = initStepper(
+    "data-abc-ferry-parking-days-stepper", 1, () => ferryParkingDays, (v) => { ferryParkingDays = v; }, 0,
+    parkRideDaysCap
+  );
+
+  /** Max days/week you could plausibly need to drive-and-park at a
+   * station — mirrors BU's parkRideDaysCap() exactly: Driving's own
+   * trips field is already a direct day count; Pay-Per-Ride's is
+   * round-trips/week, assumed to cover up to 2 round-trips per
+   * park-and-ride day. */
+  function parkRideDaysCap() {
+    return topMode === "driving" ? Math.min(7, tripsPerWeek) : Math.min(7, Math.ceil(tripsPerWeek / 2));
+  }
+
+  function clampParkingDaysToTrips() {
+    const cap = parkRideDaysCap();
+    if (stationParkingDays > cap) stationParkingDays = Math.max(0, cap);
+    if (rapidStationParkingDays > cap) rapidStationParkingDays = Math.max(0, cap);
+    if (ferryParkingDays > cap) ferryParkingDays = Math.max(0, cap);
+    if (stationParkingDaysStepper) stationParkingDaysStepper.repaint();
+    if (rapidStationParkingDaysStepper) rapidStationParkingDaysStepper.repaint();
+    if (ferryParkingDaysStepper) ferryParkingDaysStepper.repaint();
+  }
+
   const tierButtons = rootEl.querySelectorAll("[data-abc-pass-tier-select]");
   tierButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -745,6 +939,18 @@ function mghInitCalculator(rootEl) {
 
   function wizardStepApplies(id) {
     if (id === "driving") return topMode === "driving";
+    if (id === "parkride") {
+      if (mode === "subway") return true; // MBTA_RAPID_STATIONS only lists stations with real parking data
+      if (mode === "rail") {
+        const station = mghGetStation(currentStationLabel());
+        return !!(station && station.parkingRate != null);
+      }
+      if (mode === "ferry") {
+        const route = mghGetPassOption(FERRY_ROUTE_ID);
+        return !!(route && route.parkingRate != null); // Hingham/Hull has a confirmed rate
+      }
+      return false;
+    }
     return true;
   }
 
@@ -779,6 +985,18 @@ function mghInitCalculator(rootEl) {
       case "mode": {
         const touched = gridTouchedFor("[data-abc-mode-select]");
         return { label: "Mode", value: touched ? { subway: "Subway & Bus", rail: "Commuter Rail", ferry: "Ferry" }[mode] : "—" };
+      }
+      case "parkride": {
+        if (mode === "subway") {
+          if (!gridTouchedFor("[data-abc-rapid-station-parking-select]")) return { label: "Park & Ride", value: "—" };
+          return { label: "Park & Ride", value: rapidStationParking ? "Yes" : "No" };
+        }
+        if (mode === "rail") {
+          if (!gridTouchedFor("[data-abc-station-parking-select]")) return { label: "Park & Ride", value: "—" };
+          return { label: "Park & Ride", value: stationParking ? "Yes" : "No" };
+        }
+        if (!gridTouchedFor("[data-abc-ferry-parking-select]")) return { label: "Park & Ride", value: "—" };
+        return { label: "Park & Ride", value: ferryParking ? "Yes" : "No" };
       }
       case "reduced": {
         return { label: "Reduced Fare", value: reducedFare ? "Yes" : "No" };
@@ -920,10 +1138,22 @@ function mghInitCalculator(rootEl) {
     if (mode === "subway") {
       const tier = mghGetPassOption(passTier);
       rows.push(["Which subway or bus pass do you want to compare?", tier ? tier.label : ""]);
+      rows.push(["Will you drive and park at a T station?", rapidStationParking
+        ? `Yes — ${currentRapidStationLabel()} (${rapidStationParkingDays} day${rapidStationParkingDays === 1 ? "" : "s"}/week)`
+        : "No"]);
     } else if (mode === "rail") {
       rows.push(["Which station do you commute from?", currentStationLabel()]);
+      const station = mghGetStation(currentStationLabel());
+      if (station && station.parkingRate != null) {
+        rows.push(["Will you drive and park at this station?", stationParking
+          ? `Yes (${stationParkingDays} day${stationParkingDays === 1 ? "" : "s"}/week)`
+          : "No"]);
+      }
     } else {
       rows.push(["Which ferry route do you take?", "Hingham/Hull Ferry"]);
+      rows.push(["Will you drive and park at the ferry terminal?", ferryParking
+        ? `Yes (${ferryParkingDays} day${ferryParkingDays === 1 ? "" : "s"}/week)`
+        : "No"]);
     }
 
     rows.push(["I qualify for Reduced Fare", reducedFare ? "Yes" : "No"]);
@@ -959,6 +1189,9 @@ function mghInitCalculator(rootEl) {
     setStepVisible(reducedFareField, stepId === "reduced", "");
     setStepVisible(cardsEl, stepId === "results", "flex");
 
+    updateStationParkingFieldVisibility();
+    updateRapidStationParkingFieldVisibility();
+    updateFerryParkingFieldVisibility();
     updatePromoUI();
 
     if (tripsField) {
@@ -1009,6 +1242,12 @@ function mghInitCalculator(rootEl) {
     topModeConfirmed = false;
     modeConfirmed = false;
     subwayTierConfirmed = false;
+    stationParking = false;
+    stationParkingDays = 3;
+    rapidStationParking = false;
+    rapidStationParkingDays = 3;
+    ferryParking = false;
+    ferryParkingDays = 3;
     currentStepIndex = 0;
     rootEl.querySelectorAll(".abc-choice-grid[data-abc-touched]").forEach((g) => { delete g.dataset.abcTouched; });
 
@@ -1018,8 +1257,15 @@ function mghInitCalculator(rootEl) {
     garageButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcGarageSelect === garageId));
     if (stationInput) stationInput.value = "";
     if (reducedFareCheckbox) reducedFareCheckbox.checked = false;
+    stationParkingButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcStationParkingSelect === "no"));
+    rapidStationParkingButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcRapidStationParkingSelect === "no"));
+    ferryParkingButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcFerryParkingSelect === "no"));
+    if (rapidStationInput) rapidStationInput.value = "";
     setStepVisible(tripsHint, topMode !== "driving");
     if (tripsStepper) tripsStepper.repaint();
+    if (stationParkingDaysStepper) stationParkingDaysStepper.repaint();
+    if (rapidStationParkingDaysStepper) rapidStationParkingDaysStepper.repaint();
+    if (ferryParkingDaysStepper) ferryParkingDaysStepper.repaint();
 
     renderWizardStep();
     render();
@@ -1038,6 +1284,7 @@ function mghInitCalculator(rootEl) {
       if (topMode === "driving" && tripsPerWeek > MGH_CONFIG.driveTripsMax) {
         tripsPerWeek = MGH_CONFIG.driveTripsMax;
       }
+      clampParkingDaysToTrips();
       if (tripsStepper) tripsStepper.repaint();
       setStepVisible(tripsHint, topMode !== "driving");
       renderWizardStep();
@@ -1085,6 +1332,7 @@ function mghInitCalculator(rootEl) {
     "data-abc-trips-stepper", MGH_CONFIG.tripsStep, () => tripsPerWeek,
     (v) => {
       tripsPerWeek = v;
+      clampParkingDaysToTrips();
       setStepVisible(tripsHint, topMode !== "driving");
     }, 0,
     () => (topMode === "driving" ? MGH_CONFIG.driveTripsMax : MGH_CONFIG.tripsMax)
@@ -1111,6 +1359,25 @@ function mghInitCalculator(rootEl) {
     const includeSubwayLeg = mode === "rail" && !!currentStation && currentStation.line !== "fw";
 
     const result = mghCalcAll(currentPassId(), oneWayTripsPerWeek, reducedFare, includeSubwayLeg);
+
+    // Park-and-ride add-on (2026-12 restore) — same real MBTA rate on
+    // BOTH cards when relevant (no subsidy to make them asymmetric, see
+    // mghCalcStationParking()'s doc comment), so a photo-finish still
+    // reflects the real total either way.
+    let parkingInfo = null;
+    if (mode === "rail" && stationParking && currentStation && currentStation.parkingRate != null) {
+      parkingInfo = mghCalcStationParking(currentStation.parkingRate, stationParkingDays);
+    } else if (mode === "subway" && rapidStationParking) {
+      const rapidStation = mghGetRapidStation(currentRapidStationLabel());
+      if (rapidStation) parkingInfo = mghCalcStationParking(rapidStation.parkingRate, rapidStationParkingDays);
+    } else if (mode === "ferry" && ferryParking) {
+      const route = mghGetPassOption(FERRY_ROUTE_ID);
+      if (route && route.parkingRate != null) parkingInfo = mghCalcStationParking(route.parkingRate, ferryParkingDays);
+    }
+    const parkingAddonCost = parkingInfo ? parkingInfo.monthlyCost : 0;
+    const parkingLabel = parkingInfo
+      ? `MBTA station parking (${abcFormatCurrency(parkingInfo.rate)}/day × ${parkingInfo.daysPerWeek} day${parkingInfo.daysPerWeek === 1 ? "" : "s"}/week × ${MGH_CONFIG.weeksPerMonth.toFixed(2)} weeks/month)`
+      : "";
 
     const subtitleEl = rootEl.querySelector("[data-abc-pass-subtitle]");
     if (subtitleEl) {
@@ -1141,8 +1408,17 @@ function mghInitCalculator(rootEl) {
     }
     passRemaining += roundAndShow("[data-abc-pass-subsidy-amt]", result.passBreakdown.subsidyAmt, true);
 
+    const passParkingRow = rootEl.querySelector("[data-abc-pass-station-parking-row]");
+    if (parkingInfo) {
+      rootEl.querySelector("[data-abc-pass-station-parking-label]").textContent = parkingLabel;
+      passRemaining += roundAndShow("[data-abc-pass-station-parking-amt]", parkingInfo.monthlyCost, false);
+      if (passParkingRow) passParkingRow.style.display = "flex";
+    } else if (passParkingRow) {
+      passParkingRow.style.display = "none";
+    }
+
     rootEl.querySelector("[data-abc-pass-final]").textContent = abcFormatCurrencyWhole(passRemaining);
-    const passFinalCost = result.passEffectiveCost;
+    const passFinalCost = result.passEffectiveCost + parkingAddonCost;
     const passCard = rootEl.querySelector("[data-abc-card-pass]");
 
     let card2FinalCost, card2Card, card2WinLabel, card1WinLabel;
@@ -1164,9 +1440,17 @@ function mghInitCalculator(rootEl) {
       } else {
         rideReducedRow.style.display = "none";
       }
+      const rideParkingRow = rootEl.querySelector("[data-abc-ride-station-parking-row]");
+      if (parkingInfo) {
+        rootEl.querySelector("[data-abc-ride-station-parking-label]").textContent = parkingLabel;
+        rideRemaining += roundAndShow("[data-abc-ride-station-parking-amt]", parkingInfo.monthlyCost, false);
+        if (rideParkingRow) rideParkingRow.style.display = "flex";
+      } else if (rideParkingRow) {
+        rideParkingRow.style.display = "none";
+      }
       rootEl.querySelector("[data-abc-ride-final]").textContent = abcFormatCurrencyWhole(rideRemaining);
 
-      card2FinalCost = result.rideFinalCost;
+      card2FinalCost = result.rideFinalCost + parkingAddonCost;
       card2Card = rootEl.querySelector("[data-abc-card-ride]");
       card2WinLabel = "purchasing a monthly pass";
       card1WinLabel = "paying per ride";

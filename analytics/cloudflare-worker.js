@@ -11,15 +11,23 @@
    2. Paste this whole file in as the Worker code and deploy once.
    3. Worker  →  Settings  →  Variables and Secrets, add:
         AIRTABLE_TOKEN   (Secret)   your Airtable personal access token
-        AIRTABLE_BASE    (Text)     base id, looks like appXXXXXXXXXXXXXX
-        AIRTABLE_TABLE   (Text)     table name, e.g. "Calculator Logs"
+        AIRTABLE_BASE    (Text)     app8x8hA8Na5v4GRZ (the "Calculator
+                                    Metrics" base)
+        AIRTABLE_TABLE   (Text)     "BU Fare Calculator" (2026-12 — this
+                                    Worker now points at BU's own table,
+                                    tblMvQOh9QySTrld8, not the old shared
+                                    "MBTA Fare Calculator Table")
       Optional:
         ALLOWED_ORIGINS  (Text)     comma-separated list of sites allowed to
                                     POST here. Defaults to the GitHub Pages
                                     origin below. Add your ModX/site origin
                                     and any future host here.
-   4. Copy the Worker's URL (…workers.dev) and paste it into
-      MBTA_CONFIG.analytics.endpoint in mbta-fare-calculator/calculator.js.
+   4. Copy the Worker's URL (…workers.dev) and confirm it matches
+      BU_CONFIG.analytics.endpoint in bu-fare-calculator/calculator.js
+      (and MGH_CONFIG.analytics.endpoint in mgh-fare-calculator/
+      calculator.js — both point at the same Worker; MGH's own table
+      doesn't exist yet, so its writes will 502 until one does, same
+      as this Worker 502'd before this table existed).
 
    Scope the Airtable token to ONLY the analytics base, data.records:write.
    ============================================================ */
@@ -65,19 +73,19 @@ export default {
       return new Response("Missing org", { status: 400, headers: cors });
     }
 
-    // Map the tool's payload onto the Airtable table's fields. Keep these
-    // names in sync with the table's column names.
+    // Map the tool's payload onto the "BU Fare Calculator" table's fields
+    // (2026-12 — rewritten for that table, which matches BU's real
+    // analyticsPayload() shape exactly; the old Employer-contribution/
+    // Perq/Employees-covered fields belonged to the scrapped OG
+    // calculator's payload shape, not this one). Keep these names in
+    // sync with the table's column names.
     const fields = {
       "Organization": org,
       "Mode": data.mode || "",
       "Transit": data.transit || "",
-      "Employer Contribution": Number(data.contributionPct) || 0,
-      "Offers Perq": !!data.offersPerq,
-      "Perq %": Number(data.perqPct) || 0,
+      "Reduced Fare": !!data.reducedFare,
+      "Source": data.source || "",
     };
-    if (data.employeeCount != null && data.employeeCount !== "") {
-      fields["Employees covered"] = Number(data.employeeCount) || 0;
-    }
 
     const base = `https://api.airtable.com/v0/${env.AIRTABLE_BASE}/${encodeURIComponent(env.AIRTABLE_TABLE)}`;
     const recordId = (data.recordId || "").toString().trim();
