@@ -5846,6 +5846,11 @@ function buInitCalculator(rootEl) {
       const loserCard = passWins ? card2Card : passCard;
       const diff = Math.abs(passFinalCost - card2FinalCost);
       const otherOptionLabel = passWins ? card1WinLabel : card2WinLabel;
+
+      lastWinner = passWins ? "pass" : (topMode === "driving" ? "drive" : "ride");
+      lastPassCost = passFinalCost;
+      lastOtherCost = card2FinalCost;
+      lastAnnualSavings = diff * 12;
       winnerCard.querySelector("[data-abc-savings-line]").style.display = diff > 0.5 ? "block" : "none";
       winnerCard.querySelector("[data-abc-savings-amt]").textContent = abcFormatCurrencyWhole(abcRoundToDollar(diff * 12));
       winnerCard.querySelector("[data-abc-savings-vs]").textContent = otherOptionLabel;
@@ -5948,34 +5953,70 @@ function buInitCalculator(rootEl) {
   const sessionOrg = "Boston University";
   let sessionRecordId = null;
   let analyticsTimer = null;
+  // Latest computed outputs (2026-12), set at the end of renderResults()'s
+  // winner/savings block — analyticsPayload() reads these rather than
+  // recomputing anything, so the two can never drift out of sync.
+  let lastWinner = null; // "pass" | "ride" | "drive"
+  let lastPassCost = null;
+  let lastOtherCost = null;
+  let lastAnnualSavings = null;
 
-  function currentTransitLabel() {
-    if (topMode === "driving") {
-      return campus === "charles-river" ? `Drive: Charles River ${crcZoneId}` : `Drive: Medical ${medicalLocationId}${medicalDaily ? " (daily)" : ""}`;
-    }
+  /** The specific resolved pass/product name only — mode/campus/garage
+   * context travel separately now (2026-12 schema redesign, one column
+   * per question instead of one prefixed "Transit" string). */
+  function currentProductLabel() {
     if (mode === "subway") {
       const opt = buGetPassOption(passTier);
-      return opt ? opt.label : "Subway & Bus";
+      return opt ? opt.label : "";
     }
     if (mode === "ferry") {
       const opt = buGetPassOption(ferryRouteId);
-      return "Ferry: " + (opt ? opt.label : "");
+      return opt ? opt.label : "";
     }
     const opt = buGetPassOption(employeeRailPassId());
-    return "Commuter Rail: " + (opt ? opt.label : "");
+    return opt ? opt.label : "";
+  }
+
+  function currentTransitModeLabel() {
+    return { subway: "Subway & Bus", rail: "Commuter Rail", ferry: "Ferry" }[mode] || "";
+  }
+
+  /** Whichever of the 3 per-mode park-and-ride questions applies right
+   * now — only one can ever be active at once, since they're gated on
+   * `mode`. Returns nulls when none apply (topMode is driving, or the
+   * current station/route has no park-and-ride data). */
+  function currentParkAndRide() {
+    if (mode === "subway") return { on: rapidStationParking, days: rapidStationParkingDays };
+    if (mode === "rail") return { on: stationParking, days: stationParkingDays };
+    if (mode === "ferry") return { on: ferryParking, days: ferryParkingDays };
+    return { on: false, days: null };
   }
 
   function analyticsPayload() {
-    // mode/employeeCount are kept in the payload shape (hardcoded, since
-    // the Employer tab was removed) rather than renamed, so whatever reads
-    // this on the Airtable side doesn't need a matching schema change.
+    const parkAndRide = currentParkAndRide();
+    const campusLabel = campus === "charles-river" ? "Charles River" : "Medical";
+    const parkingLocation = topMode === "driving"
+      ? (campus === "charles-river"
+          ? (currentCrcZone() ? currentCrcZone().label : "")
+          : (currentMedicalLocation() ? currentMedicalLocation().label : ""))
+      : "";
     return {
       org: sessionOrg,
       recordId: sessionRecordId,
-      mode: "employee",
-      transit: currentTransitLabel(),
+      topMode: topMode === "driving" ? "Driving" : "Pay-Per-Ride",
+      product: currentProductLabel(),
+      transitMode: currentTransitModeLabel(),
+      campus: topMode === "driving" ? campusLabel : "",
+      parkingLocation,
+      tripsPerWeek,
+      parkAndRide: parkAndRide.on,
+      parkAndRideDays: parkAndRide.on ? parkAndRide.days : null,
       reducedFare,
-      employeeCount: null,
+      bluebikesAdded,
+      winner: lastWinner === "pass" ? "Pass" : lastWinner === "drive" ? "Drive" : lastWinner === "ride" ? "Ride" : null,
+      passMonthlyCost: lastPassCost != null ? Math.round(lastPassCost) : null,
+      otherMonthlyCost: lastOtherCost != null ? Math.round(lastOtherCost) : null,
+      annualSavings: lastAnnualSavings != null ? Math.round(lastAnnualSavings) : null,
       source: (typeof window !== "undefined") ? window.location.href : "",
     };
   }

@@ -74,18 +74,32 @@ export default {
     }
 
     // Map the tool's payload onto the "BU Fare Calculator" table's fields
-    // (2026-12 — rewritten for that table, which matches BU's real
-    // analyticsPayload() shape exactly; the old Employer-contribution/
-    // Perq/Employees-covered fields belonged to the scrapped OG
-    // calculator's payload shape, not this one). Keep these names in
-    // sync with the table's column names.
+    // (2026-12 schema redesign — one column per wizard question/output
+    // instead of one prefixed "Transit" string, so each answer can be
+    // filtered/grouped on independently in Airtable). Keep these names
+    // in sync with the table's column names. typecast:true (below) lets
+    // Airtable add new single-select choice values as they show up —
+    // it won't retroactively relabel the one stale "employee" choice
+    // left over from the old "Mode" field's previous life, but that's
+    // harmless, inert clutter in the dropdown, not a data problem.
     const fields = {
       "Organization": org,
-      "Mode": data.mode || "",
-      "Transit": data.transit || "",
+      "Top Mode": data.topMode || "",
+      "Product": data.product || "",
+      "Transit Mode": data.transitMode || "",
       "Reduced Fare": !!data.reducedFare,
+      "Bluebikes Added": !!data.bluebikesAdded,
       "Source": data.source || "",
     };
+    if (data.campus) fields["Campus"] = data.campus;
+    if (data.parkingLocation) fields["Parking Location"] = data.parkingLocation;
+    if (data.tripsPerWeek != null) fields["Trips Per Week"] = Number(data.tripsPerWeek) || 0;
+    fields["Park and Ride"] = !!data.parkAndRide;
+    if (data.parkAndRide && data.parkAndRideDays != null) fields["Park and Ride Days"] = Number(data.parkAndRideDays) || 0;
+    if (data.winner) fields["Winner"] = data.winner;
+    if (data.passMonthlyCost != null) fields["Pass Monthly Cost"] = Number(data.passMonthlyCost) || 0;
+    if (data.otherMonthlyCost != null) fields["Other Monthly Cost"] = Number(data.otherMonthlyCost) || 0;
+    if (data.annualSavings != null) fields["Annual Savings"] = Number(data.annualSavings) || 0;
 
     const base = `https://api.airtable.com/v0/${env.AIRTABLE_BASE}/${encodeURIComponent(env.AIRTABLE_TABLE)}`;
     const recordId = (data.recordId || "").toString().trim();
