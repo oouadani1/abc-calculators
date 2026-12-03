@@ -70,8 +70,14 @@ const MGH_CONFIG = {
     note: "Enroll, modify, or cancel by the 9th of the month for the following month, through Ask My HR.",
   },
 
+  // Left blank on purpose (2026-12) — the Worker now points at BU's own
+  // "BU Fare Calculator" table; writing MGH's sessions there too would
+  // mix the two tools' rows together under one BU-named table. Every
+  // analytics function below already no-ops when this is empty (see
+  // analyticsEndpoint's own guard). Fill this back in once MGH gets its
+  // own table and the Worker (or a second one) points at it.
   analytics: {
-    endpoint: "https://airtable-calc-automation.oouadani.workers.dev/",
+    endpoint: "",
   },
 
   weeksPerMonth: 52 / 12,
@@ -126,6 +132,20 @@ const MGH_CONFIG = {
     // MGB-specific one.
     { id: "ferry-hingham-hull", label: "Hingham/Hull Ferry", group: "ferry", oneWayFare: 9.75, monthlyPrice: 319.00, reducedOneWayFare: 4.85, reducedMonthlyPrice: 164.00, parkingRate: 2.00 },
   ],
+
+  // MGH Corporate Bluebikes Membership 2026 (2026-12, confirmed details
+  // from the TMA program spec): $129/year retail, $73.50/year for MGH
+  // employees (the $55.50 "Value" field in that spec is the SAVINGS
+  // amount, $129-$73.50, not the price — this is the price). MGH
+  // employees only (including MGH Institute of Health Professions);
+  // registration is at member.bluebikes.com/group/mgh with an MGH
+  // employee email, but the actual program CODE is explicitly marked
+  // "[NEW 2026 CODE NEEDED]"/TBD in that spec — not shown anywhere in
+  // this tool until a real one exists. Lyft (Bluebikes' operator)
+  // cancelled the "bronze" membership tier, per the user — irrelevant
+  // here either way, since this models the one standard annual
+  // membership, not a tiered choice.
+  bluebikesAnnualPrice: 73.50,
 };
 
 /* 55 Fruit Street's own parking mix: 6 nearby commercial garages with
@@ -510,6 +530,13 @@ function mghInitCalculator(rootEl) {
   let reducedFare = false;
   let tripsPerWeek = MGH_CONFIG.defaultTripsPerWeek; // round-trips/week (pay-per-ride) or days/week (driving)
   let garageId = "museum-of-science"; // Driving only — which of the 6 garages
+  // Distance (2026-12): captured on its own standalone step, Driving
+  // only — not fed into any dollar total yet (see mghCalcParking() and
+  // renderResults()). Separated out now since an MPG input is likely to
+  // join it later, per the user's own call ("it makes sense to
+  // segregate this question"). Default is a plausible one-way Boston-
+  // area commute, not a confirmed MGH-specific number.
+  let commuteMiles = 10;
   let subwayTierConfirmed = false;
   let topModeConfirmed = false;
   let modeConfirmed = false;
@@ -524,8 +551,9 @@ function mghInitCalculator(rootEl) {
   let rapidStationParkingDays = 3;
   let ferryParking = false; // Ferry only
   let ferryParkingDays = 3;
+  let bluebikesAdded = false; // optional add-on, independent of transit choice
 
-  const WIZARD_STEPS = ["topmode", "driving", "mode", "parkride", "reduced", "results"];
+  const WIZARD_STEPS = ["topmode", "driving", "distance", "mode", "parkride", "reduced", "results"];
   let currentStepIndex = 0;
 
   function setStepVisible(el, visible, display) {
@@ -555,6 +583,7 @@ function mghInitCalculator(rootEl) {
   const railZoneField = rootEl.querySelector("[data-abc-rail-zone-field]");
   const subwayTierField = rootEl.querySelector("[data-abc-subway-tier-field]");
   const driveFields = rootEl.querySelector("[data-abc-drive-fields]");
+  const distanceField = rootEl.querySelector("[data-abc-distance-field]");
   const tripsField = rootEl.querySelector("[data-abc-trips-field]");
   const reducedFareField = rootEl.querySelector("[data-abc-reduced-fare-field]");
   const breadcrumbChips = rootEl.querySelector("[data-abc-breadcrumb-chips]");
@@ -570,6 +599,9 @@ function mghInitCalculator(rootEl) {
   const promoActive = mbtaPromoIsActive(MGH_CONFIG);
   const promoBadge = rootEl.querySelector("[data-abc-promo-badge]");
   if (promoBadge) promoBadge.style.display = promoActive ? "" : "none";
+
+  const bluebikesPriceEl = rootEl.querySelector("[data-abc-bluebikes-price]");
+  if (bluebikesPriceEl) bluebikesPriceEl.textContent = abcFormatCurrencyWhole(MGH_CONFIG.bluebikesAnnualPrice / 12);
 
   function updatePromoUI() {
     const callout = rootEl.querySelector("[data-abc-promo-callout]");
@@ -922,6 +954,14 @@ function mghInitCalculator(rootEl) {
     });
   }
 
+  const bluebikesCheckbox = rootEl.querySelector("[data-abc-bluebikes-select]");
+  if (bluebikesCheckbox) {
+    bluebikesCheckbox.addEventListener("change", () => {
+      bluebikesAdded = bluebikesCheckbox.checked;
+      render();
+    });
+  }
+
   // ---- Driving: one flat garage picker (no campus split — 55 Fruit
   // Street is one site, unlike BU's two campuses). ----
   const garageButtons = rootEl.querySelectorAll("[data-abc-garage-select]");
@@ -939,6 +979,7 @@ function mghInitCalculator(rootEl) {
 
   function wizardStepApplies(id) {
     if (id === "driving") return topMode === "driving";
+    if (id === "distance") return topMode === "driving";
     if (id === "parkride") {
       if (mode === "subway") return true; // MBTA_RAPID_STATIONS only lists stations with real parking data
       if (mode === "rail") {
@@ -982,6 +1023,13 @@ function mghInitCalculator(rootEl) {
         const garage = currentGarage();
         return { label: "Parking", value: garage ? garage.label.replace(/ Garage$/, "") : "—" };
       }
+      case "distance": {
+        // No "touched" gating — same reasoning as the trips stepper's
+        // own breadcrumb info: steppers have no unclicked-default
+        // concept, so the live value is always the real answer once
+        // this step is reachable.
+        return { label: "Distance", value: `${commuteMiles} mi` };
+      }
       case "mode": {
         const touched = gridTouchedFor("[data-abc-mode-select]");
         return { label: "Mode", value: touched ? { subway: "Subway & Bus", rail: "Commuter Rail", ferry: "Ferry" }[mode] : "—" };
@@ -999,7 +1047,7 @@ function mghInitCalculator(rootEl) {
         return { label: "Park & Ride", value: ferryParking ? "Yes" : "No" };
       }
       case "reduced": {
-        return { label: "Reduced Fare", value: reducedFare ? "Yes" : "No" };
+        return { label: "Add-ons", value: `${bluebikesAdded ? "Yes" : "No"} · ${reducedFare ? "Yes" : "No"}` };
       }
       default:
         return null;
@@ -1127,6 +1175,7 @@ function mghInitCalculator(rootEl) {
     if (topMode === "driving") {
       const garage = currentGarage();
       rows.push(["Where do you usually park?", garage ? garage.label : ""]);
+      rows.push(["About how many miles is your one-way commute?", `${commuteMiles} mi`]);
       rows.push(["How many days a week do you drive to work?", String(tripsPerWeek)]);
     } else {
       rows.push(["How many round-trips do you take per week?", String(tripsPerWeek)]);
@@ -1157,6 +1206,7 @@ function mghInitCalculator(rootEl) {
     }
 
     rows.push(["I qualify for Reduced Fare", reducedFare ? "Yes" : "No"]);
+    rows.push(["I also want MGH's discounted Bluebikes membership", bluebikesAdded ? "Yes" : "No"]);
     return rows;
   }
 
@@ -1181,6 +1231,7 @@ function mghInitCalculator(rootEl) {
     setStepVisible(tripsField, tripsBundled, "");
     if (topModeField) topModeField.style.minHeight = tripsBundled ? "0" : "";
     setStepVisible(driveFields, stepId === "driving", "");
+    setStepVisible(distanceField, stepId === "distance", "");
     setStepVisible(modeField, stepId === "mode", "");
     const subchoiceBundled = stepId === "mode" && modeConfirmed;
     setStepVisible(subwayTierField, subchoiceBundled && mode === "subway");
@@ -1239,6 +1290,7 @@ function mghInitCalculator(rootEl) {
     reducedFare = false;
     tripsPerWeek = MGH_CONFIG.defaultTripsPerWeek;
     garageId = "museum-of-science";
+    commuteMiles = 10;
     topModeConfirmed = false;
     modeConfirmed = false;
     subwayTierConfirmed = false;
@@ -1248,6 +1300,7 @@ function mghInitCalculator(rootEl) {
     rapidStationParkingDays = 3;
     ferryParking = false;
     ferryParkingDays = 3;
+    bluebikesAdded = false;
     currentStepIndex = 0;
     rootEl.querySelectorAll(".abc-choice-grid[data-abc-touched]").forEach((g) => { delete g.dataset.abcTouched; });
 
@@ -1257,12 +1310,14 @@ function mghInitCalculator(rootEl) {
     garageButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcGarageSelect === garageId));
     if (stationInput) stationInput.value = "";
     if (reducedFareCheckbox) reducedFareCheckbox.checked = false;
+    if (bluebikesCheckbox) bluebikesCheckbox.checked = false;
     stationParkingButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcStationParkingSelect === "no"));
     rapidStationParkingButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcRapidStationParkingSelect === "no"));
     ferryParkingButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcFerryParkingSelect === "no"));
     if (rapidStationInput) rapidStationInput.value = "";
     setStepVisible(tripsHint, topMode !== "driving");
     if (tripsStepper) tripsStepper.repaint();
+    if (distanceStepper) distanceStepper.repaint();
     if (stationParkingDaysStepper) stationParkingDaysStepper.repaint();
     if (rapidStationParkingDaysStepper) rapidStationParkingDaysStepper.repaint();
     if (ferryParkingDaysStepper) ferryParkingDaysStepper.repaint();
@@ -1338,6 +1393,13 @@ function mghInitCalculator(rootEl) {
     () => (topMode === "driving" ? MGH_CONFIG.driveTripsMax : MGH_CONFIG.tripsMax)
   );
 
+  // Not wired into any dollar total yet — see commuteMiles's own doc
+  // comment above.
+  const distanceStepper = initStepper(
+    "data-abc-distance-stepper", 1, () => commuteMiles,
+    (v) => { commuteMiles = v; }, 0, 150
+  );
+
   function roundAndShow(selector, rawAmount, isDeduction) {
     const el = rootEl.querySelector(selector);
     const rounded = abcRoundToDollar(Math.abs(rawAmount));
@@ -1379,6 +1441,12 @@ function mghInitCalculator(rootEl) {
       ? `MBTA station parking (${abcFormatCurrency(parkingInfo.rate)}/day × ${parkingInfo.daysPerWeek} day${parkingInfo.daysPerWeek === 1 ? "" : "s"}/week × ${MGH_CONFIG.weeksPerMonth.toFixed(2)} weeks/month)`
       : "";
 
+    // Bluebikes: MBTA-independent flat monthly cost, folded onto the
+    // Pass card always and the Ride card when topMode is Pay-Per-Ride —
+    // never onto the Driving card, same as BU's fork (irrelevant to
+    // someone who's driving).
+    const bluebikesMonthlyCost = bluebikesAdded ? MGH_CONFIG.bluebikesAnnualPrice / 12 : 0;
+
     const subtitleEl = rootEl.querySelector("[data-abc-pass-subtitle]");
     if (subtitleEl) {
       subtitleEl.textContent = result.pass
@@ -1417,8 +1485,16 @@ function mghInitCalculator(rootEl) {
       passParkingRow.style.display = "none";
     }
 
+    const passBikeRow = rootEl.querySelector("[data-abc-pass-bluebikes-row]");
+    if (bluebikesAdded) {
+      passRemaining += roundAndShow("[data-abc-pass-bluebikes-amt]", bluebikesMonthlyCost, false);
+      if (passBikeRow) passBikeRow.style.display = "flex";
+    } else if (passBikeRow) {
+      passBikeRow.style.display = "none";
+    }
+
     rootEl.querySelector("[data-abc-pass-final]").textContent = abcFormatCurrencyWhole(passRemaining);
-    const passFinalCost = result.passEffectiveCost + parkingAddonCost;
+    const passFinalCost = result.passEffectiveCost + parkingAddonCost + bluebikesMonthlyCost;
     const passCard = rootEl.querySelector("[data-abc-card-pass]");
 
     let card2FinalCost, card2Card, card2WinLabel, card1WinLabel;
@@ -1448,9 +1524,16 @@ function mghInitCalculator(rootEl) {
       } else if (rideParkingRow) {
         rideParkingRow.style.display = "none";
       }
+      const rideBikeRow = rootEl.querySelector("[data-abc-ride-bluebikes-row]");
+      if (bluebikesAdded) {
+        rideRemaining += roundAndShow("[data-abc-ride-bluebikes-amt]", bluebikesMonthlyCost, false);
+        if (rideBikeRow) rideBikeRow.style.display = "flex";
+      } else if (rideBikeRow) {
+        rideBikeRow.style.display = "none";
+      }
       rootEl.querySelector("[data-abc-ride-final]").textContent = abcFormatCurrencyWhole(rideRemaining);
 
-      card2FinalCost = result.rideFinalCost + parkingAddonCost;
+      card2FinalCost = result.rideFinalCost + parkingAddonCost + bluebikesMonthlyCost;
       card2Card = rootEl.querySelector("[data-abc-card-ride]");
       card2WinLabel = "purchasing a monthly pass";
       card1WinLabel = "paying per ride";

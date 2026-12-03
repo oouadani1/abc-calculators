@@ -457,10 +457,18 @@
 /* Losing side dims as a whole (both its label and amount together,
    whatever their own base opacity already is) once a real winner
    exists elsewhere — default (not-yet-comparable, or an exact tie) is
-   full strength on both sides, same dark ink either way, since
-   --mgh-mint-bright and the gray track both read fine with it. */
+   full strength on both sides, same dark ink either way. */
 .abc-farecalc-estimate-side.abc-farecalc-estimate-loser {
   opacity: 0.5;
+}
+
+/* Winning side sits on top of the solid teal highlight pill (2026-12
+   fix) — dark ink was illegible there (this teal is dark/saturated
+   enough that it needed white text the same way the active-pill fix
+   elsewhere in this file did; there was no rule for this state at all
+   before now, just the inherited default dark text). */
+.abc-farecalc-estimate-side.abc-farecalc-estimate-winner {
+  color: #fff;
 }
 
 .abc-farecalc-estimate-sublabel {
