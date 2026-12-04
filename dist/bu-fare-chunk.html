@@ -1054,15 +1054,6 @@
        breadcrumb strip (2026-11 mobile fix). */
     align-self: flex-start;
   }
-  /* The chip row routinely overflows at phone widths (more steps than
-     fit on screen at once) — a plain cut-off edge gave no hint that
-     swiping reveals more, so the right edge now fades out instead of
-     ending abruptly (2026-11 mobile fix). Desktop never meaningfully
-     overflows, so this stays scoped to narrow viewports only. */
-  .abc-farecalc-breadcrumb-track {
-    mask-image: linear-gradient(to right, black 0%, black 85%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to right, black 0%, black 85%, transparent 100%);
-  }
 }
 
 .abc-farecalc-breadcrumb-track {
@@ -1078,6 +1069,16 @@
      little more than the bus itself needs. */
   padding-top: 32px;
   scrollbar-width: none;
+  /* The chip row can overflow at any viewport width once enough steps
+     are in play (not just phones, despite an earlier version of this
+     rule assuming so) — auto-scrolling to keep the active chip visible
+     (renderBreadcrumb() in calculator.js) can leave an earlier chip
+     half cut off at either edge. Fixed pixel-width fades on both sides
+     (not percentages, so the fade band stays the same size regardless
+     of how wide the track is) make a partially scrolled-off chip read
+     as "more content this way" instead of a layout glitch. */
+  mask-image: linear-gradient(to right, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);
 }
 
 .abc-farecalc-breadcrumb-track::-webkit-scrollbar {
@@ -2952,9 +2953,9 @@ label.abc-question {
           <div class="abc-callout abc-farecalc-feedback-popover" data-abc-hint-popover style="display: none;">
             <button type="button" class="abc-farecalc-hint-close" data-abc-hint-close aria-label="Close">&times;</button>
             <p class="abc-farecalc-feedback-title">Thoughts? Ideas?</p>
-            <textarea class="abc-farecalc-feedback-text" data-abc-feedback-text maxlength="2000" rows="4" placeholder="Tell us what's working or what's not."></textarea>
+            <textarea class="abc-farecalc-feedback-text" data-abc-feedback-text maxlength="2000" rows="4" placeholder="Tell us about your commute: how are you using this calculator to weigh your options, and how can we improve it?"></textarea>
             <button type="button" class="abc-farecalc-feedback-submit" data-abc-feedback-submit>Send</button>
-            <p class="abc-farecalc-feedback-sent" data-abc-feedback-sent style="display: none;">Thanks, we got it.</p>
+            <p class="abc-farecalc-feedback-sent" data-abc-feedback-sent style="display: none;">Thanks!</p>
           </div>
         </div>
       </div>
@@ -3456,17 +3457,17 @@ label.abc-question {
       <summary>Where we got these numbers</summary>
       <div class="abc-details-body">
         <ul class="abc-farecalc-assumptions">
-          <li>Fares and rates are from mbta.com and BU Transportation Services, checked 2026-10-01. Treat this as a helpful estimate, not a guarantee.</li>
-          <li>BU covers a fixed 50% of the pass cost through <a href="https://www.bu.edu/transportation/public-transit/employee-mbta-benefits/" target="_blank" rel="noopener">Edenred</a> for all regular faculty and staff. That rate isn't adjustable here because it isn't adjustable in BU's actual benefit. BU's subsidy, and the pre-tax savings itemized below it, only apply to the Monthly Pass; BU does not subsidize single-ride fares, so Pay-Per-Ride always shows the full MBTA price.</li>
-          <li>Because Monthly Pass deductions run through payroll pre-tax, "Your estimated monthly cost" also nets out an estimated 30% in tax savings on top of BU's subsidy. The exact amount depends on your federal tax bracket (10-37%), plus Massachusetts state tax (5.0%), FICA (6.2%), and PFML (0.5%), for a combined marginal rate of at least 22.7%. This tool uses 30% as a representative average; your actual savings may differ. The same 30% applies to Personal Car's pre-tax parking options, and to whichever pass the Drive comparison card is matched against.</li>
-          <li>Round-trips per week can model any pattern (weekend-only, midday-only, more than 5 round-trips, an odd one-way errand counted as its own round-trip), not just a standard weekday commute.</li>
-          <li>Monthly totals convert a weekly number using 4.33 weeks per month (52 weeks a year &divide; 12). Pay-Per-Ride's total is your one-way fare &times; (round-trips &times; 2 one-way rides) &times; 4.33; Monthly Pass is simply MBTA's current sticker price. Reduced Fare and the Commuter Rail promo each use their own price schedule, broken out as their own line.</li>
-          <li>Commuter Rail Pay-Per-Ride also adds a one-way Subway &amp; Bus fare per trip, since a CR Monthly Pass includes unlimited subway/bus system-wide but paying per ride on CR doesn't. The only exception is the Framingham/Worcester Line (Worcester through Lansdowne/Boston Landing), whose riders can reach Charles River Campus directly with no transfer. This assumes a Charles River Campus destination; Medical Campus commuters on that line would still need a transfer that isn't modeled here.</li>
-          <li>Driving estimates use BU's published Charles River FLEX Permit and Medical Campus garage rates. Charles River Zone 1's weekend rate is lower ($10/day vs. $14); this tool uses the weekday rate. Crosstown Garage's daily rate is post-tax; both Charles River zones and the monthly permits are pre-tax.</li>
-          <li>"Will you drive to and park at this station?" (Commuter Rail) and "Will you drive to and park at a T station?" (Subway & Bus) both use that station's MBTA weekday parking rate (the largest lot when there's more than one) &times; the number of days a week you enter. BU offers an additional 50% parking subsidy if you already have any BU-subsidized Monthly Pass, not just Commuter Rail, so Pay-Per-Ride shows the full, unsubsidized parking cost either way. Only stations with MBTA parking are in these lists.</li>
-          <li>Ferry one-way and monthly prices (regular and Reduced Fare) are confirmed from mbta.com/fares/ferry-fares and mbta.com/fares/reduced. Inner Harbor, Winthrop/Quincy, and Lynn are fare-integrated with Commuter Rail Zones 1A, 1, and 2; Hingham/Hull has its own standalone pricing with no CR-zone equivalent. "Will you drive and park at the ferry terminal?" uses MBTA's published rate where one's confirmed: Hingham Shipyard is $2/day, and Winthrop Landing is free. Lynn's ferry-terminal parking rate isn't confirmed yet, and Inner Harbor's terminals have none, so that question doesn't appear for either.</li>
-          <li>Bluebikes membership, if added, is MBTA-independent: BU's discounted $75.50/year rate ($6.29/month) is simply added on top of whichever card you're comparing, unaffected by BU's transit subsidy or pre-tax savings.</li>
-          <li>Every dollar amount on this page is rounded to the nearest whole dollar for readability. The math underneath is exact; rounding only changes what's displayed, not what's calculated.</li>
+          <li>Fares and rates come from mbta.com and BU Transportation Services, checked October 2026.</li>
+          <li>BU covers 50% of the Monthly Pass cost through <a href="https://www.bu.edu/transportation/public-transit/employee-mbta-benefits/" target="_blank" rel="noopener">Edenred</a> for all regular faculty and staff. This subsidy, and the pre-tax savings below it, apply only to the Monthly Pass. Paying per ride always shows the full MBTA price.</li>
+          <li>Because Monthly Pass deductions run through payroll pre-tax, your estimated monthly cost also includes an estimated 30% in tax savings on top of BU's subsidy. The exact amount depends on your federal tax bracket (10 to 37%), Massachusetts state tax (5.0%), FICA (6.2%), and PFML (0.5%), which combine to at least 22.7%. This tool uses 30% as a representative average, so your actual savings may differ. The same 30% also applies to Driving's pre-tax parking options, and to whichever Monthly Pass this tool compares it against.</li>
+          <li>Round-trips per week can include errands and weekend travel along with your regular commute.</li>
+          <li>Monthly totals use 4.33 weeks per month. Pay-Per-Ride's total is your one-way fare multiplied by your round-trips per week, multiplied by 2, multiplied by 4.33 weeks. Monthly Pass is simply MBTA's current price. Reduced Fare and the Commuter Rail promo each appear as their own line.</li>
+          <li>Commuter Rail Pay-Per-Ride also adds a one-way Subway &amp; Bus fare for each trip, because a Commuter Rail Monthly Pass includes unlimited subway and bus travel and paying per ride on Commuter Rail does not. The Framingham/Worcester Line reaches Charles River Campus directly, so riders on that line do not need this added fare. Medical Campus commuters on that line still need a transfer that is not modeled here.</li>
+          <li>Driving estimates use BU's published Charles River FLEX Permit and Medical Campus garage rates. Charles River Zone 1's weekend rate is lower, at $10 a day instead of $14; this tool uses the weekday rate. Crosstown Garage's daily rate is post-tax. Both Charles River zones and the monthly permits are pre-tax.</li>
+          <li>If you drive and park at a station, we add that station's MBTA weekday parking rate (the largest lot, where there is more than one) for the number of days a week you choose. BU offers an additional 50% parking subsidy with any BU-subsidized Monthly Pass. Pay-Per-Ride always shows the full, unsubsidized parking cost. Only stations with MBTA parking lots appear in these lists.</li>
+          <li>Ferry one-way and monthly prices, regular and Reduced Fare, are confirmed from mbta.com/fares/ferry-fares and mbta.com/fares/reduced. Inner Harbor, Winthrop/Quincy, and Lynn are fare-integrated with Commuter Rail Zones 1A, 1, and 2. Hingham/Hull has its own standalone pricing with no CR-zone equivalent. If you drive and park at the ferry terminal, we use MBTA's published rate where one is confirmed: Hingham Shipyard is $2 a day, and Winthrop Landing is free. Lynn's ferry-terminal parking rate is not yet confirmed, and Inner Harbor has no parking lot, so that question does not appear for either route.</li>
+          <li>Bluebikes membership, if added, is independent of MBTA costs. BU's discounted rate of $75.50 a year ($6.29 a month) is added on top of whichever card you are comparing. It is not affected by BU's transit subsidy or pre-tax savings.</li>
+          <li>Every dollar amount on this page is rounded to the nearest whole dollar. The totals above each final number add up exactly as shown.</li>
         </ul>
       </div>
     </details>
@@ -6164,23 +6165,55 @@ function buInitCalculator(rootEl) {
   // (same recordId) rather than filing a separate row, so feedback lands
   // on the same line as the rest of that visit's answers. Sends right
   // away rather than waiting for the debounce, since this is a deliberate
-  // "submit" action, not an incidental answer change. ----
+  // "submit" action, not an incidental answer change.
+  //
+  // A second submission in the same session APPENDS to the first rather
+  // than overwriting it (feedbackLog holds every string submitted this
+  // session; the Feedback field always carries the full joined text) —
+  // this has its own success/failure handling, unlike the periodic
+  // snapshot's fire-and-forget send, since "Thanks!" should only appear
+  // once the write has actually been confirmed. ----
   const feedbackTextarea = rootEl.querySelector("[data-abc-feedback-text]");
   const feedbackSubmitBtn = rootEl.querySelector("[data-abc-feedback-submit]");
   const feedbackSentMsg = rootEl.querySelector("[data-abc-feedback-sent]");
+  let feedbackLog = [];
+  function submitFeedback(text) {
+    feedbackLog.push(text);
+    pendingFeedback = feedbackLog.join("\n\n---\n\n");
+    if (!analyticsEndpoint) return;
+    feedbackSubmitBtn.disabled = true;
+    fetch(analyticsEndpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(analyticsPayload()),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error("feedback send failed");
+        return res.json();
+      })
+      .then((data) => {
+        if (data && data.recordId) sessionRecordId = data.recordId;
+        pendingFeedback = "";
+        feedbackTextarea.value = "";
+        feedbackSubmitBtn.disabled = false;
+        if (feedbackSentMsg) {
+          feedbackSentMsg.style.display = "block";
+          setTimeout(() => { feedbackSentMsg.style.display = "none"; }, 4000);
+        }
+      })
+      .catch(() => {
+        // Didn't actually send — roll back the log entry and leave the
+        // typed text in the box so the user can just hit Send again.
+        feedbackLog.pop();
+        pendingFeedback = feedbackLog.join("\n\n---\n\n");
+        feedbackSubmitBtn.disabled = false;
+      });
+  }
   if (feedbackSubmitBtn && feedbackTextarea) {
     feedbackSubmitBtn.addEventListener("click", () => {
       const text = feedbackTextarea.value.trim();
       if (!text) return;
-      pendingFeedback = text;
-      sendAnalyticsSnapshot();
-      feedbackTextarea.value = "";
-      feedbackSubmitBtn.disabled = true;
-      if (feedbackSentMsg) feedbackSentMsg.style.display = "block";
-      setTimeout(() => {
-        feedbackSubmitBtn.disabled = false;
-        if (feedbackSentMsg) feedbackSentMsg.style.display = "none";
-      }, 4000);
+      submitFeedback(text);
     });
   }
 

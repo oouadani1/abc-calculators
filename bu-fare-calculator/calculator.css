@@ -485,15 +485,6 @@
        breadcrumb strip (2026-11 mobile fix). */
     align-self: flex-start;
   }
-  /* The chip row routinely overflows at phone widths (more steps than
-     fit on screen at once) — a plain cut-off edge gave no hint that
-     swiping reveals more, so the right edge now fades out instead of
-     ending abruptly (2026-11 mobile fix). Desktop never meaningfully
-     overflows, so this stays scoped to narrow viewports only. */
-  .abc-farecalc-breadcrumb-track {
-    mask-image: linear-gradient(to right, black 0%, black 85%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to right, black 0%, black 85%, transparent 100%);
-  }
 }
 
 .abc-farecalc-breadcrumb-track {
@@ -509,6 +500,16 @@
      little more than the bus itself needs. */
   padding-top: 32px;
   scrollbar-width: none;
+  /* The chip row can overflow at any viewport width once enough steps
+     are in play (not just phones, despite an earlier version of this
+     rule assuming so) — auto-scrolling to keep the active chip visible
+     (renderBreadcrumb() in calculator.js) can leave an earlier chip
+     half cut off at either edge. Fixed pixel-width fades on both sides
+     (not percentages, so the fade band stays the same size regardless
+     of how wide the track is) make a partially scrolled-off chip read
+     as "more content this way" instead of a layout glitch. */
+  mask-image: linear-gradient(to right, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);
 }
 
 .abc-farecalc-breadcrumb-track::-webkit-scrollbar {

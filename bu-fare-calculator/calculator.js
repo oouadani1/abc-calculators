@@ -2605,23 +2605,55 @@ function buInitCalculator(rootEl) {
   // (same recordId) rather than filing a separate row, so feedback lands
   // on the same line as the rest of that visit's answers. Sends right
   // away rather than waiting for the debounce, since this is a deliberate
-  // "submit" action, not an incidental answer change. ----
+  // "submit" action, not an incidental answer change.
+  //
+  // A second submission in the same session APPENDS to the first rather
+  // than overwriting it (feedbackLog holds every string submitted this
+  // session; the Feedback field always carries the full joined text) —
+  // this has its own success/failure handling, unlike the periodic
+  // snapshot's fire-and-forget send, since "Thanks!" should only appear
+  // once the write has actually been confirmed. ----
   const feedbackTextarea = rootEl.querySelector("[data-abc-feedback-text]");
   const feedbackSubmitBtn = rootEl.querySelector("[data-abc-feedback-submit]");
   const feedbackSentMsg = rootEl.querySelector("[data-abc-feedback-sent]");
+  let feedbackLog = [];
+  function submitFeedback(text) {
+    feedbackLog.push(text);
+    pendingFeedback = feedbackLog.join("\n\n---\n\n");
+    if (!analyticsEndpoint) return;
+    feedbackSubmitBtn.disabled = true;
+    fetch(analyticsEndpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(analyticsPayload()),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error("feedback send failed");
+        return res.json();
+      })
+      .then((data) => {
+        if (data && data.recordId) sessionRecordId = data.recordId;
+        pendingFeedback = "";
+        feedbackTextarea.value = "";
+        feedbackSubmitBtn.disabled = false;
+        if (feedbackSentMsg) {
+          feedbackSentMsg.style.display = "block";
+          setTimeout(() => { feedbackSentMsg.style.display = "none"; }, 4000);
+        }
+      })
+      .catch(() => {
+        // Didn't actually send — roll back the log entry and leave the
+        // typed text in the box so the user can just hit Send again.
+        feedbackLog.pop();
+        pendingFeedback = feedbackLog.join("\n\n---\n\n");
+        feedbackSubmitBtn.disabled = false;
+      });
+  }
   if (feedbackSubmitBtn && feedbackTextarea) {
     feedbackSubmitBtn.addEventListener("click", () => {
       const text = feedbackTextarea.value.trim();
       if (!text) return;
-      pendingFeedback = text;
-      sendAnalyticsSnapshot();
-      feedbackTextarea.value = "";
-      feedbackSubmitBtn.disabled = true;
-      if (feedbackSentMsg) feedbackSentMsg.style.display = "block";
-      setTimeout(() => {
-        feedbackSubmitBtn.disabled = false;
-        if (feedbackSentMsg) feedbackSentMsg.style.display = "none";
-      }, 4000);
+      submitFeedback(text);
     });
   }
 
