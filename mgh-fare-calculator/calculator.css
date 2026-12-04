@@ -1199,6 +1199,73 @@ label.abc-question {
   color: var(--mgh-ink);
 }
 
+/* ---- Feedback popover (2026-12): reuses the generic [data-abc-hint]
+   open/close wiring, so only its own layout needs a rule here, not new
+   JS. White card background rather than the help-blue tint, since this
+   is a form, not a contextual info note. ---- */
+.abc-farecalc-feedback-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  width: min(280px, 85vw);
+  padding: var(--abc-space-md);
+  background: #fff;
+  border-color: var(--abc-border);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+}
+
+.abc-farecalc-feedback-title {
+  margin: 0 0 var(--abc-space-sm);
+  font-family: "Sora", "IBM Plex Sans", sans-serif;
+  font-weight: 700;
+  color: var(--mgh-ink);
+}
+
+.abc-farecalc-feedback-text {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: var(--abc-font-size-sm);
+  color: var(--mgh-ink);
+  background: var(--abc-card-bg);
+  border: 1.5px solid var(--abc-border);
+  border-radius: var(--abc-radius-sm);
+}
+
+.abc-farecalc-feedback-submit {
+  margin-top: var(--abc-space-sm);
+  width: 100%;
+  padding: 8px 12px;
+  font-family: inherit;
+  font-size: var(--abc-font-size-sm);
+  font-weight: 600;
+  color: #fff;
+  background: var(--mgh-mint-bright);
+  border: none;
+  border-radius: var(--abc-radius-pill);
+  cursor: pointer;
+}
+
+.abc-farecalc-feedback-submit:hover {
+  filter: brightness(0.95);
+}
+
+.abc-farecalc-feedback-submit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.abc-farecalc-feedback-sent {
+  margin: var(--abc-space-sm) 0 0;
+  font-size: var(--abc-font-size-sm);
+  font-weight: 600;
+  color: var(--mgh-mint);
+  text-align: center;
+}
+
 .abc-farecalc-bus-pilot-callout {
   position: absolute;
   top: calc(100% + 10px);

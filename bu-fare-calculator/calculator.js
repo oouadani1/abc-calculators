@@ -754,6 +754,7 @@ function buInitCalculator(rootEl) {
   const tripsField = rootEl.querySelector("[data-abc-trips-field]");
   const reducedFareField = rootEl.querySelector("[data-abc-reduced-fare-field]");
   const breadcrumbChips = rootEl.querySelector("[data-abc-breadcrumb-chips]");
+  const breadcrumbTrack = rootEl.querySelector("[data-abc-breadcrumb-track]");
   const breadcrumbBus = rootEl.querySelector("[data-abc-breadcrumb-bus]");
   const estimateHighlight = rootEl.querySelector("[data-abc-estimate-highlight]");
   const estimateSide1 = rootEl.querySelector("[data-abc-estimate-side-1]");
@@ -1535,6 +1536,26 @@ function buInitCalculator(rootEl) {
     }
     breadcrumbBus.style.left = `${Math.max(4, targetX - 4)}px`;
 
+    // Auto-scroll the strip so the active (or, on Results, the last)
+    // chip is always fully visible (2026-12 fix) — the track has
+    // always been overflow-x: auto once enough chips are showing at
+    // once, but nothing ever moved its scroll position, so a later
+    // chip's value could render fully off-screen with zero visual hint
+    // it was scrollable (a real fade-mask hint already existed, but
+    // only below 560px width — this covers every width instead).
+    if (breadcrumbTrack) {
+      const activeChipEl = currentId === "results" ? chipEls[chipEls.length - 1] : chipEls[currentPos];
+      if (activeChipEl) {
+        const chipRight = activeChipEl.offsetLeft + activeChipEl.offsetWidth;
+        const chipLeft = activeChipEl.offsetLeft;
+        if (chipRight > breadcrumbTrack.scrollLeft + breadcrumbTrack.clientWidth) {
+          breadcrumbTrack.scrollLeft = chipRight - breadcrumbTrack.clientWidth + 8;
+        } else if (chipLeft < breadcrumbTrack.scrollLeft) {
+          breadcrumbTrack.scrollLeft = Math.max(0, chipLeft - 8);
+        }
+      }
+    }
+
     // ---- Running estimate: BOTH sides of the comparison, each read
     // straight from its own ALREADY-PAINTED, already-correctly-rounded
     // card total in the DOM — renderResults() keeps [data-abc-pass-final]/
@@ -1587,7 +1608,7 @@ function buInitCalculator(rootEl) {
       }
     } else {
       estimateLabel1.textContent = "BU Pass";
-      estimateLabel2.textContent = "Pay-per-ride";
+      estimateLabel2.textContent = "Per-Ride Total";
       ready1 = ready2 = modeConfirmed && modeSubChoiceConfirmed();
       if (ready1) {
         const passFinalEl = rootEl.querySelector("[data-abc-pass-final]");
@@ -2466,6 +2487,7 @@ function buInitCalculator(rootEl) {
   const sessionOrg = "Boston University";
   let sessionRecordId = null;
   let analyticsTimer = null;
+  let pendingFeedback = ""; // set once by the feedback popover's Send button, sent with the next snapshot, then cleared
   // Latest computed outputs (2026-12), set at the end of renderResults()'s
   // winner/savings block — analyticsPayload() reads these rather than
   // recomputing anything, so the two can never drift out of sync.
@@ -2530,12 +2552,14 @@ function buInitCalculator(rootEl) {
       passMonthlyCost: lastPassCost != null ? Math.round(lastPassCost) : null,
       otherMonthlyCost: lastOtherCost != null ? Math.round(lastOtherCost) : null,
       annualSavings: lastAnnualSavings != null ? Math.round(lastAnnualSavings) : null,
+      feedback: pendingFeedback || undefined,
       source: (typeof window !== "undefined") ? window.location.href : "",
     };
   }
 
   function sendAnalyticsSnapshot() {
     if (!analyticsEndpoint) return;
+    const hadFeedback = !!pendingFeedback;
     try {
       fetch(analyticsEndpoint, {
         method: "POST",
@@ -2544,8 +2568,11 @@ function buInitCalculator(rootEl) {
         keepalive: true,
       })
         .then((res) => res.json())
-        .then((data) => { if (data && data.recordId) sessionRecordId = data.recordId; })
-        .catch(() => {});
+        .then((data) => {
+          if (data && data.recordId) sessionRecordId = data.recordId;
+          if (hadFeedback) pendingFeedback = ""; // sent (or at least attempted) — don't resend on the next periodic snapshot
+        })
+        .catch(() => { if (hadFeedback) pendingFeedback = ""; });
     } catch (err) {
       /* never let logging break the tool */
     }
@@ -2573,6 +2600,30 @@ function buInitCalculator(rootEl) {
     if (document.visibilityState === "hidden") flushAnalyticsOnHide();
   });
   window.addEventListener("pagehide", flushAnalyticsOnHide);
+
+  // ---- Feedback (2026-12): reuses the session's existing upsert record
+  // (same recordId) rather than filing a separate row, so feedback lands
+  // on the same line as the rest of that visit's answers. Sends right
+  // away rather than waiting for the debounce, since this is a deliberate
+  // "submit" action, not an incidental answer change. ----
+  const feedbackTextarea = rootEl.querySelector("[data-abc-feedback-text]");
+  const feedbackSubmitBtn = rootEl.querySelector("[data-abc-feedback-submit]");
+  const feedbackSentMsg = rootEl.querySelector("[data-abc-feedback-sent]");
+  if (feedbackSubmitBtn && feedbackTextarea) {
+    feedbackSubmitBtn.addEventListener("click", () => {
+      const text = feedbackTextarea.value.trim();
+      if (!text) return;
+      pendingFeedback = text;
+      sendAnalyticsSnapshot();
+      feedbackTextarea.value = "";
+      feedbackSubmitBtn.disabled = true;
+      if (feedbackSentMsg) feedbackSentMsg.style.display = "block";
+      setTimeout(() => {
+        feedbackSubmitBtn.disabled = false;
+        if (feedbackSentMsg) feedbackSentMsg.style.display = "none";
+      }, 4000);
+    });
+  }
 
   render();
 }

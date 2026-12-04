@@ -70,14 +70,13 @@ const MGH_CONFIG = {
     note: "Enroll, modify, or cancel by the 9th of the month for the following month, through Ask My HR.",
   },
 
-  // Left blank on purpose (2026-12) — the Worker now points at BU's own
-  // "BU Fare Calculator" table; writing MGH's sessions there too would
-  // mix the two tools' rows together under one BU-named table. Every
-  // analytics function below already no-ops when this is empty (see
-  // analyticsEndpoint's own guard). Fill this back in once MGH gets its
-  // own table and the Worker (or a second one) points at it.
+  // MGH now has its own "MGH Fare Calculator" table (2026-12) — the
+  // Worker routes writes there based on the `org` string in the payload
+  // below (server-side, fixed lookup — see cloudflare-worker.js's own
+  // security notes), so this safely shares the same Worker BU uses
+  // without mixing the two tools' rows together.
   analytics: {
-    endpoint: "",
+    endpoint: "https://airtable-calc-automation.oouadani.workers.dev/",
   },
 
   weeksPerMonth: 52 / 12,
@@ -149,26 +148,27 @@ const MGH_CONFIG = {
     { id: "cr-zone-8", label: "Zone 8", group: "rail", oneWayFare: 12.25, monthlyPrice: 388.00, reducedOneWayFare: 6.00, reducedMonthlyPrice: 190.00 },
     { id: "cr-zone-9", label: "Zone 9", group: "rail", oneWayFare: 12.75, monthlyPrice: 406.00, reducedOneWayFare: 6.25, reducedMonthlyPrice: 199.00 },
     { id: "cr-zone-10", label: "Zone 10", group: "rail", oneWayFare: 13.25, monthlyPrice: 426.00, reducedOneWayFare: 6.50, reducedMonthlyPrice: 209.00 },
-    // Hingham Shipyard (this route's actual ferry terminal) is $2/day on
-    // mbta.com/parking/stations-and-rates, same confirmed rate BU's
-    // fork uses — reused verbatim since it's a real MBTA fact, not an
-    // MGB-specific one.
+    // All 4 MBTA ferry routes (2026-12 restore) — MGH confirmed after
+    // meeting with the user that MGH's benefit covers the MBTA boat
+    // pass generally, not just Hingham/Hull. Same real MBTA fare and
+    // parking data BU's fork uses, reused verbatim since none of it is
+    // MGB-specific. Winthrop Landing's MBTA lot is free; Hingham
+    // Shipyard is $2/day (both confirmed on mbta.com/parking/stations-
+    // and-rates); Inner Harbor's dense urban terminals have no MBTA lot,
+    // and Lynn's real ferry-terminal rate isn't confirmed, so neither
+    // gets a parkingRate.
+    { id: "ferry-inner-harbor", label: "Inner Harbor Ferry", group: "ferry", oneWayFare: 2.40, monthlyPrice: 90.00, reducedOneWayFare: 1.10, reducedMonthlyPrice: 30.00 },
+    { id: "ferry-winthrop-quincy", label: "Winthrop/Quincy Ferry", group: "ferry", oneWayFare: 6.50, monthlyPrice: 214.00, reducedOneWayFare: 3.25, reducedMonthlyPrice: 105.00, parkingRate: 0.00 },
+    { id: "ferry-lynn", label: "Lynn Ferry", group: "ferry", oneWayFare: 7.00, monthlyPrice: 232.00, reducedOneWayFare: 3.50, reducedMonthlyPrice: 114.00 },
     { id: "ferry-hingham-hull", label: "Hingham/Hull Ferry", group: "ferry", oneWayFare: 9.75, monthlyPrice: 319.00, reducedOneWayFare: 4.85, reducedMonthlyPrice: 164.00, parkingRate: 2.00 },
   ],
 
-  // MGH Corporate Bluebikes Membership 2026 (2026-12, confirmed details
-  // from the TMA program spec): $129/year retail, $73.50/year for MGH
-  // employees (the $55.50 "Value" field in that spec is the SAVINGS
-  // amount, $129-$73.50, not the price — this is the price). MGH
-  // employees only (including MGH Institute of Health Professions);
-  // registration is at member.bluebikes.com/group/mgh with an MGH
-  // employee email, but the actual program CODE is explicitly marked
-  // "[NEW 2026 CODE NEEDED]"/TBD in that spec — not shown anywhere in
-  // this tool until a real one exists. Lyft (Bluebikes' operator)
-  // cancelled the "bronze" membership tier, per the user — irrelevant
-  // here either way, since this models the one standard annual
-  // membership, not a tiered choice.
-  bluebikesAnnualPrice: 73.50,
+  // MGH Corporate Bluebikes Membership (2026-12 update): silver tier,
+  // 50% subsidy split between the employee and MGH, landing at $8/month
+  // for the employee ($96/year). Links to bluebikes.com/pricing/
+  // corporate-membership for now (the general corporate membership
+  // page) until MGH sends a dedicated signup link for this program.
+  bluebikesAnnualPrice: 96.00,
 };
 
 /* 55 Fruit Street's own parking mix: 6 nearby commercial garages with
@@ -547,9 +547,7 @@ function mghInitCalculator(rootEl) {
   let topMode = "pay-per-ride"; // "pay-per-ride" | "driving" — Step 1
   let mode = "subway"; // "subway" | "rail" | "ferry" — Step 2
   let passTier = "linkpass"; // "local-bus" | "linkpass" — Subway & Bus sub-choice
-  // Ferry has exactly one route in this build (Hingham/Hull) — no
-  // state variable or picker needed, unlike BU's fork which offers 4.
-  const FERRY_ROUTE_ID = "ferry-hingham-hull";
+  let ferryRouteId = "ferry-winthrop-quincy"; // Ferry sub-choice (2026-12 restore, all 4 routes)
   let reducedFare = false;
   let tripsPerWeek = MGH_CONFIG.defaultTripsPerWeek; // round-trips/week (pay-per-ride) or days/week (driving)
   let garageId = "museum-of-science"; // Driving only — which of the 6 garages
@@ -561,6 +559,7 @@ function mghInitCalculator(rootEl) {
   // specific number.
   let commuteMiles = 10;
   let subwayTierConfirmed = false;
+  let ferryRouteConfirmed = false;
   let topModeConfirmed = false;
   let modeConfirmed = false;
   // Park-and-ride (2026-12, restored after being cut from the first
@@ -575,6 +574,14 @@ function mghInitCalculator(rootEl) {
   let ferryParking = false; // Ferry only
   let ferryParkingDays = 3;
   let bluebikesAdded = false; // optional add-on, independent of transit choice
+  // Latest computed outputs (2026-12), set at the end of renderResults()'s
+  // winner/savings block — analyticsPayload() reads these rather than
+  // recomputing anything, so the two can never drift out of sync.
+  let lastWinner = null; // "pass" | "ride" | "drive"
+  let lastPassCost = null;
+  let lastOtherCost = null;
+  let lastFuelCost = null; // Driving only
+  let lastAnnualSavings = null;
 
   const WIZARD_STEPS = ["topmode", "distance", "driving", "mode", "parkride", "reduced", "results"];
   let currentStepIndex = 0;
@@ -600,15 +607,18 @@ function mghInitCalculator(rootEl) {
   const continueBtn = rootEl.querySelector("[data-abc-continue-btn]");
   const printBtn = rootEl.querySelector("[data-abc-print-btn]");
   const assumptionsDetails = rootEl.querySelector("[data-abc-assumptions-details]");
+  const bluebikesCta = rootEl.querySelector("[data-abc-bluebikes-cta]");
   const printSummaryList = rootEl.querySelector("[data-abc-print-summary-list]");
   const cardsEl = rootEl.querySelector(".abc-farecalc-cards");
   const railZoneField = rootEl.querySelector("[data-abc-rail-zone-field]");
   const subwayTierField = rootEl.querySelector("[data-abc-subway-tier-field]");
+  const ferryRouteField = rootEl.querySelector("[data-abc-ferry-route-field]");
   const driveFields = rootEl.querySelector("[data-abc-drive-fields]");
   const distanceField = rootEl.querySelector("[data-abc-distance-field]");
   const tripsField = rootEl.querySelector("[data-abc-trips-field]");
   const reducedFareField = rootEl.querySelector("[data-abc-reduced-fare-field]");
   const breadcrumbChips = rootEl.querySelector("[data-abc-breadcrumb-chips]");
+  const breadcrumbTrack = rootEl.querySelector("[data-abc-breadcrumb-track]");
   const breadcrumbBus = rootEl.querySelector("[data-abc-breadcrumb-bus]");
   const estimateHighlight = rootEl.querySelector("[data-abc-estimate-highlight]");
   const estimateSide1 = rootEl.querySelector("[data-abc-estimate-side-1]");
@@ -809,13 +819,11 @@ function mghInitCalculator(rootEl) {
     return stationInput ? stationInput.value.trim() : "";
   }
 
-  /** Whether mode's own sub-choice is resolved. Ferry always returns
-   * true — there's only one route in this build, so picking "Ferry"
-   * itself is the whole answer, no further pick needed. */
+  /** Whether mode's own sub-choice is resolved. */
   function modeSubChoiceConfirmed() {
     if (mode === "subway") return subwayTierConfirmed;
     if (mode === "rail") return !!mghGetStation(currentStationLabel());
-    if (mode === "ferry") return true;
+    if (mode === "ferry") return ferryRouteConfirmed;
     return false;
   }
 
@@ -826,7 +834,7 @@ function mghInitCalculator(rootEl) {
 
   function currentPassId() {
     if (mode === "subway") return passTier;
-    if (mode === "ferry") return FERRY_ROUTE_ID;
+    if (mode === "ferry") return ferryRouteId;
     return employeeRailPassId();
   }
 
@@ -904,7 +912,7 @@ function mghInitCalculator(rootEl) {
 
   function updateFerryParkingFieldVisibility() {
     if (!ferryParkingField) return;
-    const route = mghGetPassOption(FERRY_ROUTE_ID);
+    const route = mghGetPassOption(ferryRouteId);
     const hasParking = mode === "ferry" && !!(route && route.parkingRate != null);
     const onStep = WIZARD_STEPS[currentStepIndex] === "parkride" && hasParking;
     setStepVisible(ferryParkingField, onStep, "block");
@@ -968,6 +976,17 @@ function mghInitCalculator(rootEl) {
     });
   });
 
+  const ferryRouteButtons = rootEl.querySelectorAll("[data-abc-ferry-route-select]");
+  ferryRouteButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      ferryRouteId = btn.dataset.abcFerryRouteSelect;
+      ferryRouteConfirmed = true;
+      ferryRouteButtons.forEach((b) => b.classList.toggle("abc-active", b === btn));
+      renderWizardStep();
+      render();
+    });
+  });
+
   const reducedFareCheckbox = rootEl.querySelector("[data-abc-reduced-fare-select]");
   if (reducedFareCheckbox) {
     reducedFareCheckbox.addEventListener("change", () => {
@@ -1009,7 +1028,7 @@ function mghInitCalculator(rootEl) {
         return !!(station && station.parkingRate != null);
       }
       if (mode === "ferry") {
-        const route = mghGetPassOption(FERRY_ROUTE_ID);
+        const route = mghGetPassOption(ferryRouteId);
         return !!(route && route.parkingRate != null); // Hingham/Hull has a confirmed rate
       }
       return false;
@@ -1120,6 +1139,26 @@ function mghInitCalculator(rootEl) {
     }
     breadcrumbBus.style.left = `${Math.max(4, targetX - 4)}px`;
 
+    // Auto-scroll the strip so the active (or, on Results, the last)
+    // chip is always fully visible (2026-12 fix) — the track has
+    // always been overflow-x: auto once enough chips are showing at
+    // once, but nothing ever moved its scroll position, so a later
+    // chip's value could render fully off-screen with zero visual hint
+    // it was scrollable (a real fade-mask hint already existed, but
+    // only below 560px width — this covers every width instead).
+    if (breadcrumbTrack) {
+      const activeChipEl = currentId === "results" ? chipEls[chipEls.length - 1] : chipEls[currentPos];
+      if (activeChipEl) {
+        const chipRight = activeChipEl.offsetLeft + activeChipEl.offsetWidth;
+        const chipLeft = activeChipEl.offsetLeft;
+        if (chipRight > breadcrumbTrack.scrollLeft + breadcrumbTrack.clientWidth) {
+          breadcrumbTrack.scrollLeft = chipRight - breadcrumbTrack.clientWidth + 8;
+        } else if (chipLeft < breadcrumbTrack.scrollLeft) {
+          breadcrumbTrack.scrollLeft = Math.max(0, chipLeft - 8);
+        }
+      }
+    }
+
     const zero = abcFormatCurrencyWhole(0);
     let ready1 = false;
     let ready2 = false;
@@ -1144,7 +1183,7 @@ function mghInitCalculator(rootEl) {
       }
     } else {
       estimateLabel1.textContent = "MGH Pass";
-      estimateLabel2.textContent = "Pay-per-ride";
+      estimateLabel2.textContent = "Per-Ride Total";
       ready1 = ready2 = modeConfirmed && modeSubChoiceConfirmed();
       if (ready1) {
         const passFinalEl = rootEl.querySelector("[data-abc-pass-final]");
@@ -1221,10 +1260,13 @@ function mghInitCalculator(rootEl) {
           : "No"]);
       }
     } else {
-      rows.push(["Which ferry route do you take?", "Hingham/Hull Ferry"]);
-      rows.push(["Will you drive and park at the ferry terminal?", ferryParking
-        ? `Yes (${ferryParkingDays} day${ferryParkingDays === 1 ? "" : "s"}/week)`
-        : "No"]);
+      const route = mghGetPassOption(ferryRouteId);
+      rows.push(["Which ferry route do you take?", route ? route.label : ""]);
+      if (route && route.parkingRate != null) {
+        rows.push(["Will you drive and park at the ferry terminal?", ferryParking
+          ? `Yes (${ferryParkingDays} day${ferryParkingDays === 1 ? "" : "s"}/week)`
+          : "No"]);
+      }
     }
 
     rows.push(["I qualify for Reduced Fare", reducedFare ? "Yes" : "No"]);
@@ -1258,6 +1300,7 @@ function mghInitCalculator(rootEl) {
     const subchoiceBundled = stepId === "mode" && modeConfirmed;
     setStepVisible(subwayTierField, subchoiceBundled && mode === "subway");
     setStepVisible(railZoneField, subchoiceBundled && mode === "rail");
+    setStepVisible(ferryRouteField, subchoiceBundled && mode === "ferry");
     if (modeField) modeField.style.minHeight = subchoiceBundled ? "0" : "";
     setStepVisible(reducedFareField, stepId === "reduced", "");
     setStepVisible(cardsEl, stepId === "results", "flex");
@@ -1299,6 +1342,7 @@ function mghInitCalculator(rootEl) {
     }
     if (resetBtn) resetBtn.style.display = currentStepIndex > 0 ? "" : "none";
     if (printBtn) printBtn.style.display = stepId === "results" ? "inline-flex" : "none";
+    if (bluebikesCta) bluebikesCta.style.display = (stepId === "results" && bluebikesAdded) ? "block" : "none";
     if (assumptionsDetails) assumptionsDetails.style.display = stepId === "results" ? "block" : "none";
     if (stepId === "results") renderPrintSummary();
     renderBreadcrumb();
@@ -1308,6 +1352,7 @@ function mghInitCalculator(rootEl) {
     topMode = "pay-per-ride";
     mode = "subway";
     passTier = "linkpass";
+    ferryRouteId = "ferry-winthrop-quincy";
     reducedFare = false;
     tripsPerWeek = MGH_CONFIG.defaultTripsPerWeek;
     garageId = "museum-of-science";
@@ -1315,6 +1360,7 @@ function mghInitCalculator(rootEl) {
     topModeConfirmed = false;
     modeConfirmed = false;
     subwayTierConfirmed = false;
+    ferryRouteConfirmed = false;
     stationParking = false;
     stationParkingDays = 3;
     rapidStationParking = false;
@@ -1328,6 +1374,7 @@ function mghInitCalculator(rootEl) {
     topModeButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcTopModeSelect === topMode));
     modeButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcModeSelect === mode));
     tierButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcPassTierSelect === passTier));
+    ferryRouteButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcFerryRouteSelect === ferryRouteId));
     garageButtons.forEach((b) => b.classList.toggle("abc-active", b.dataset.abcGarageSelect === garageId));
     if (stationInput) stationInput.value = "";
     if (reducedFareCheckbox) reducedFareCheckbox.checked = false;
@@ -1530,7 +1577,7 @@ function mghInitCalculator(rootEl) {
       const rapidStation = mghGetRapidStation(currentRapidStationLabel());
       if (rapidStation) parkingInfo = mghCalcStationParking(rapidStation.parkingRate, rapidStationParkingDays);
     } else if (mode === "ferry" && ferryParking) {
-      const route = mghGetPassOption(FERRY_ROUTE_ID);
+      const route = mghGetPassOption(ferryRouteId);
       if (route && route.parkingRate != null) parkingInfo = mghCalcStationParking(route.parkingRate, ferryParkingDays);
     }
     const parkingAddonCost = parkingInfo ? parkingInfo.monthlyCost : 0;
@@ -1598,6 +1645,7 @@ function mghInitCalculator(rootEl) {
     let card2FinalCost, card2Card, card2WinLabel, card1WinLabel;
 
     if (topMode === "pay-per-ride") {
+      lastFuelCost = null;
       const rideTotalLabelEl = rootEl.querySelector("[data-abc-ride-total-label]");
       if (rideTotalLabelEl && result.pass) {
         const fareDescription = includeSubwayLeg
@@ -1654,6 +1702,7 @@ function mghInitCalculator(rootEl) {
       // assumed MPG × live (or cached/fallback) price/gallon.
       const roundTripMiles = commuteMiles * 2;
       const fuelMonthlyCost = (roundTripMiles * tripsPerWeek * MGH_CONFIG.weeksPerMonth / MGH_CONFIG.fuel.assumedMpg) * gasPricePerGallon;
+      lastFuelCost = fuelMonthlyCost;
       const fuelRow = rootEl.querySelector("[data-abc-drive-fuel-row]");
       if (fuelRow) {
         rootEl.querySelector("[data-abc-drive-fuel-label]").textContent =
@@ -1687,6 +1736,12 @@ function mghInitCalculator(rootEl) {
       const loserCard = passWins ? card2Card : passCard;
       const diff = Math.abs(passFinalCost - card2FinalCost);
       const otherOptionLabel = passWins ? card1WinLabel : card2WinLabel;
+
+      lastWinner = passWins ? "pass" : (topMode === "driving" ? "drive" : "ride");
+      lastPassCost = passFinalCost;
+      lastOtherCost = card2FinalCost;
+      lastAnnualSavings = diff * 12;
+
       winnerCard.querySelector("[data-abc-savings-line]").style.display = diff > 0.5 ? "block" : "none";
       winnerCard.querySelector("[data-abc-savings-amt]").textContent = abcFormatCurrencyWhole(abcRoundToDollar(diff * 12));
       winnerCard.querySelector("[data-abc-savings-vs]").textContent = otherOptionLabel;
@@ -1700,43 +1755,73 @@ function mghInitCalculator(rootEl) {
     }
   }
 
-  // ---- Analytics: hardcoded org, same Cloudflare Worker endpoint as
-  // this project's other calculators. ----
+  // ---- Analytics: one column per wizard question/output (2026-12,
+  // same schema design as BU's fork), same Cloudflare Worker endpoint
+  // as this project's other calculators — the Worker routes to this
+  // org's own table itself, server-side, based on the `org` string
+  // below, never on anything else the client sends. ----
   const analyticsEndpoint = (MGH_CONFIG.analytics && MGH_CONFIG.analytics.endpoint) || "";
   const sessionOrg = "Massachusetts General Hospital";
   let sessionRecordId = null;
   let analyticsTimer = null;
+  let pendingFeedback = ""; // set once by the feedback popover's Send button, sent with the next snapshot, then cleared
 
-  function currentTransitLabel() {
-    if (topMode === "driving") {
-      const garage = currentGarage();
-      return `Drive: ${garage ? garage.label : garageId}`;
-    }
+  /** The specific resolved pass/ferry route name only — mode/garage
+   * context travel separately (same one-column-per-question design as
+   * BU's fork). */
+  function currentProductLabel() {
     if (mode === "subway") {
       const opt = mghGetPassOption(passTier);
-      return opt ? opt.label : "Subway & Bus";
+      return opt ? opt.label : "";
     }
     if (mode === "ferry") {
-      return "Ferry: Hingham/Hull";
+      const opt = mghGetPassOption(ferryRouteId);
+      return opt ? opt.label : "";
     }
     const opt = mghGetPassOption(employeeRailPassId());
-    return "Commuter Rail: " + (opt ? opt.label : "");
+    return opt ? opt.label : "";
+  }
+
+  function currentTransitModeLabel() {
+    return { subway: "Subway & Bus", rail: "Commuter Rail", ferry: "Ferry" }[mode] || "";
+  }
+
+  function currentParkAndRide() {
+    if (mode === "subway") return { on: rapidStationParking, days: rapidStationParkingDays };
+    if (mode === "rail") return { on: stationParking, days: stationParkingDays };
+    if (mode === "ferry") return { on: ferryParking, days: ferryParkingDays };
+    return { on: false, days: null };
   }
 
   function analyticsPayload() {
+    const parkAndRide = currentParkAndRide();
+    const garage = topMode === "driving" ? currentGarage() : null;
     return {
       org: sessionOrg,
       recordId: sessionRecordId,
-      mode: "employee",
-      transit: currentTransitLabel(),
+      topMode: topMode === "driving" ? "Driving" : "Pay-Per-Ride",
+      product: currentProductLabel(),
+      transitMode: currentTransitModeLabel(),
+      garage: garage ? garage.label : "",
+      distanceMiles: topMode === "driving" ? commuteMiles : null,
+      tripsPerWeek,
+      parkAndRide: parkAndRide.on,
+      parkAndRideDays: parkAndRide.on ? parkAndRide.days : null,
       reducedFare,
-      employeeCount: null,
+      bluebikesAdded,
+      winner: lastWinner === "pass" ? "Pass" : lastWinner === "drive" ? "Drive" : lastWinner === "ride" ? "Ride" : null,
+      passMonthlyCost: lastPassCost != null ? Math.round(lastPassCost) : null,
+      otherMonthlyCost: lastOtherCost != null ? Math.round(lastOtherCost) : null,
+      fuelMonthlyCost: lastFuelCost != null ? Math.round(lastFuelCost) : null,
+      annualSavings: lastAnnualSavings != null ? Math.round(lastAnnualSavings) : null,
+      feedback: pendingFeedback || undefined,
       source: (typeof window !== "undefined") ? window.location.href : "",
     };
   }
 
   function sendAnalyticsSnapshot() {
     if (!analyticsEndpoint) return;
+    const hadFeedback = !!pendingFeedback;
     try {
       fetch(analyticsEndpoint, {
         method: "POST",
@@ -1745,8 +1830,11 @@ function mghInitCalculator(rootEl) {
         keepalive: true,
       })
         .then((res) => res.json())
-        .then((data) => { if (data && data.recordId) sessionRecordId = data.recordId; })
-        .catch(() => {});
+        .then((data) => {
+          if (data && data.recordId) sessionRecordId = data.recordId;
+          if (hadFeedback) pendingFeedback = ""; // sent (or at least attempted) — don't resend on the next periodic snapshot
+        })
+        .catch(() => { if (hadFeedback) pendingFeedback = ""; });
     } catch (err) {
       /* never let logging break the tool */
     }
@@ -1774,6 +1862,30 @@ function mghInitCalculator(rootEl) {
     if (document.visibilityState === "hidden") flushAnalyticsOnHide();
   });
   window.addEventListener("pagehide", flushAnalyticsOnHide);
+
+  // ---- Feedback (2026-12): reuses the session's existing upsert record
+  // (same recordId) rather than filing a separate row, so feedback lands
+  // on the same line as the rest of that visit's answers. Sends right
+  // away rather than waiting for the debounce, since this is a deliberate
+  // "submit" action, not an incidental answer change. ----
+  const feedbackTextarea = rootEl.querySelector("[data-abc-feedback-text]");
+  const feedbackSubmitBtn = rootEl.querySelector("[data-abc-feedback-submit]");
+  const feedbackSentMsg = rootEl.querySelector("[data-abc-feedback-sent]");
+  if (feedbackSubmitBtn && feedbackTextarea) {
+    feedbackSubmitBtn.addEventListener("click", () => {
+      const text = feedbackTextarea.value.trim();
+      if (!text) return;
+      pendingFeedback = text;
+      sendAnalyticsSnapshot();
+      feedbackTextarea.value = "";
+      feedbackSubmitBtn.disabled = true;
+      if (feedbackSentMsg) feedbackSentMsg.style.display = "block";
+      setTimeout(() => {
+        feedbackSubmitBtn.disabled = false;
+        if (feedbackSentMsg) feedbackSentMsg.style.display = "none";
+      }, 4000);
+    });
+  }
 
   render();
 }
