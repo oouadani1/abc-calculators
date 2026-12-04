@@ -756,6 +756,25 @@ function buInitCalculator(rootEl) {
   const breadcrumbChips = rootEl.querySelector("[data-abc-breadcrumb-chips]");
   const breadcrumbTrack = rootEl.querySelector("[data-abc-breadcrumb-track]");
   const breadcrumbBus = rootEl.querySelector("[data-abc-breadcrumb-bus]");
+
+  // Edge fade only appears on whichever side actually has more chips
+  // scrolled out of view, not as a static always-on gradient (2026-12
+  // fix — a static fade looked wrong at page load, before there was
+  // anything to scroll to). Also runs on manual swipe/scroll, not just
+  // the auto-scroll in renderBreadcrumb(), so dragging the strip by
+  // hand keeps the fade in sync too.
+  function updateBreadcrumbEdgeFade() {
+    if (!breadcrumbTrack) return;
+    const canLeft = breadcrumbTrack.scrollLeft > 1;
+    const canRight = breadcrumbTrack.scrollLeft + breadcrumbTrack.clientWidth < breadcrumbTrack.scrollWidth - 1;
+    let mask = "none";
+    if (canLeft && canRight) mask = "linear-gradient(to right, transparent 0, black 24px, black calc(100% - 24px), transparent 100%)";
+    else if (canLeft) mask = "linear-gradient(to right, transparent 0, black 24px, black 100%)";
+    else if (canRight) mask = "linear-gradient(to right, black 0, black calc(100% - 24px), transparent 100%)";
+    breadcrumbTrack.style.maskImage = mask;
+    breadcrumbTrack.style.webkitMaskImage = mask;
+  }
+  if (breadcrumbTrack) breadcrumbTrack.addEventListener("scroll", updateBreadcrumbEdgeFade);
   const estimateHighlight = rootEl.querySelector("[data-abc-estimate-highlight]");
   const estimateSide1 = rootEl.querySelector("[data-abc-estimate-side-1]");
   const estimateSide2 = rootEl.querySelector("[data-abc-estimate-side-2]");
@@ -1124,7 +1143,7 @@ function buInitCalculator(rootEl) {
   });
 
   const stationParkingDaysStepper = initStepper(
-    "data-abc-station-parking-days-stepper", 1, () => stationParkingDays, (v) => { stationParkingDays = v; }, 0,
+    "data-abc-station-parking-days-stepper", 1, () => stationParkingDays, (v) => { stationParkingDays = v; }, 1,
     parkRideDaysCap
   );
 
@@ -1172,7 +1191,7 @@ function buInitCalculator(rootEl) {
   });
 
   const rapidStationParkingDaysStepper = initStepper(
-    "data-abc-rapid-station-parking-days-stepper", 1, () => rapidStationParkingDays, (v) => { rapidStationParkingDays = v; }, 0,
+    "data-abc-rapid-station-parking-days-stepper", 1, () => rapidStationParkingDays, (v) => { rapidStationParkingDays = v; }, 1,
     parkRideDaysCap
   );
 
@@ -1212,7 +1231,7 @@ function buInitCalculator(rootEl) {
   });
 
   const ferryParkingDaysStepper = initStepper(
-    "data-abc-ferry-parking-days-stepper", 1, () => ferryParkingDays, (v) => { ferryParkingDays = v; }, 0,
+    "data-abc-ferry-parking-days-stepper", 1, () => ferryParkingDays, (v) => { ferryParkingDays = v; }, 1,
     parkRideDaysCap
   );
 
@@ -1233,9 +1252,9 @@ function buInitCalculator(rootEl) {
    * tripsPerWeek down to BU_CONFIG.driveTripsMax). */
   function clampParkingDaysToTrips() {
     const cap = parkRideDaysCap();
-    if (stationParkingDays > cap) stationParkingDays = Math.max(0, cap);
-    if (rapidStationParkingDays > cap) rapidStationParkingDays = Math.max(0, cap);
-    if (ferryParkingDays > cap) ferryParkingDays = Math.max(0, cap);
+    if (stationParkingDays > cap) stationParkingDays = Math.max(1, cap);
+    if (rapidStationParkingDays > cap) rapidStationParkingDays = Math.max(1, cap);
+    if (ferryParkingDays > cap) ferryParkingDays = Math.max(1, cap);
     // Repaint unconditionally, not just when a value actually got clamped —
     // otherwise each stepper's own `max` attribute (and native spinner/
     // validity state) can go stale when the cap only RISES, since nothing
@@ -1554,6 +1573,7 @@ function buInitCalculator(rootEl) {
           breadcrumbTrack.scrollLeft = Math.max(0, chipLeft - 8);
         }
       }
+      updateBreadcrumbEdgeFade();
     }
 
     // ---- Running estimate: BOTH sides of the comparison, each read
@@ -2043,7 +2063,7 @@ function buInitCalculator(rootEl) {
       tripsPerWeek = v;
       clampParkingDaysToTrips();
       setStepVisible(tripsHint, topMode !== "driving");
-    }, 0,
+    }, 1,
     () => (topMode === "driving" ? BU_CONFIG.driveTripsMax : BU_CONFIG.tripsMax)
   );
 

@@ -500,16 +500,11 @@
      little more than the bus itself needs. */
   padding-top: 32px;
   scrollbar-width: none;
-  /* The chip row can overflow at any viewport width once enough steps
-     are in play (not just phones, despite an earlier version of this
-     rule assuming so) — auto-scrolling to keep the active chip visible
-     (renderBreadcrumb() in calculator.js) can leave an earlier chip
-     half cut off at either edge. Fixed pixel-width fades on both sides
-     (not percentages, so the fade band stays the same size regardless
-     of how wide the track is) make a partially scrolled-off chip read
-     as "more content this way" instead of a layout glitch. */
-  mask-image: linear-gradient(to right, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to right, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);
+  /* mask-image is set inline by updateBreadcrumbEdgeFade() in
+     calculator.js, only on the edge(s) that actually have more content
+     scrolled off, rather than a static fade that shows on page load
+     before there's anything to hide (2026-12 fix, "looks bad because
+     it initializes from the very start of the wizard"). */
 }
 
 .abc-farecalc-breadcrumb-track::-webkit-scrollbar {

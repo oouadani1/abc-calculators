@@ -1069,16 +1069,11 @@
      little more than the bus itself needs. */
   padding-top: 32px;
   scrollbar-width: none;
-  /* The chip row can overflow at any viewport width once enough steps
-     are in play (not just phones, despite an earlier version of this
-     rule assuming so) — auto-scrolling to keep the active chip visible
-     (renderBreadcrumb() in calculator.js) can leave an earlier chip
-     half cut off at either edge. Fixed pixel-width fades on both sides
-     (not percentages, so the fade band stays the same size regardless
-     of how wide the track is) make a partially scrolled-off chip read
-     as "more content this way" instead of a layout glitch. */
-  mask-image: linear-gradient(to right, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to right, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);
+  /* mask-image is set inline by updateBreadcrumbEdgeFade() in
+     calculator.js, only on the edge(s) that actually have more content
+     scrolled off, rather than a static fade that shows on page load
+     before there's anything to hide (2026-12 fix, "looks bad because
+     it initializes from the very start of the wizard"). */
 }
 
 .abc-farecalc-breadcrumb-track::-webkit-scrollbar {
@@ -3086,7 +3081,7 @@ label.abc-question {
             <div class="abc-farecalc-stepper abc-farecalc-count-stepper" data-abc-trips-stepper>
               <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-minus aria-label="Decrease by 1">&minus;</button>
               <div class="abc-farecalc-stepper-value-wrap">
-                <input type="number" class="abc-farecalc-stepper-input" data-abc-stepper-value min="0" max="10" value="5" inputmode="numeric" aria-label="Round-trips per week" />
+                <input type="number" class="abc-farecalc-stepper-input" data-abc-stepper-value min="1" max="10" value="5" inputmode="numeric" aria-label="Round-trips per week" />
               </div>
               <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-plus aria-label="Increase by 1">+</button>
             </div>
@@ -3213,7 +3208,7 @@ label.abc-question {
           <div class="abc-farecalc-stepper abc-farecalc-count-stepper" data-abc-rapid-station-parking-days-stepper>
             <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-minus aria-label="Decrease by 1">&minus;</button>
             <div class="abc-farecalc-stepper-value-wrap">
-              <input type="number" class="abc-farecalc-stepper-input" id="abc-farecalc-rapid-station-parking-days" data-abc-stepper-value min="0" max="7" value="3" inputmode="numeric" aria-label="How many days a week will you drive and park at this station?" />
+              <input type="number" class="abc-farecalc-stepper-input" id="abc-farecalc-rapid-station-parking-days" data-abc-stepper-value min="1" max="7" value="3" inputmode="numeric" aria-label="How many days a week will you drive and park at this station?" />
             </div>
             <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-plus aria-label="Increase by 1">+</button>
           </div>
@@ -3241,7 +3236,7 @@ label.abc-question {
           <div class="abc-farecalc-stepper abc-farecalc-count-stepper" data-abc-station-parking-days-stepper>
             <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-minus aria-label="Decrease by 1">&minus;</button>
             <div class="abc-farecalc-stepper-value-wrap">
-              <input type="number" class="abc-farecalc-stepper-input" id="abc-farecalc-station-parking-days" data-abc-stepper-value min="0" max="7" value="3" inputmode="numeric" aria-label="How many days a week will you drive and park at this station?" />
+              <input type="number" class="abc-farecalc-stepper-input" id="abc-farecalc-station-parking-days" data-abc-stepper-value min="1" max="7" value="3" inputmode="numeric" aria-label="How many days a week will you drive and park at this station?" />
             </div>
             <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-plus aria-label="Increase by 1">+</button>
           </div>
@@ -3278,7 +3273,7 @@ label.abc-question {
           <div class="abc-farecalc-stepper abc-farecalc-count-stepper" data-abc-ferry-parking-days-stepper>
             <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-minus aria-label="Decrease by 1">&minus;</button>
             <div class="abc-farecalc-stepper-value-wrap">
-              <input type="number" class="abc-farecalc-stepper-input" id="abc-farecalc-ferry-parking-days" data-abc-stepper-value min="0" max="7" value="3" inputmode="numeric" aria-label="How many days a week will you drive and park at the ferry terminal?" />
+              <input type="number" class="abc-farecalc-stepper-input" id="abc-farecalc-ferry-parking-days" data-abc-stepper-value min="1" max="7" value="3" inputmode="numeric" aria-label="How many days a week will you drive and park at the ferry terminal?" />
             </div>
             <button type="button" class="abc-farecalc-stepper-btn" data-abc-stepper-plus aria-label="Increase by 1">+</button>
           </div>
@@ -4316,6 +4311,25 @@ function buInitCalculator(rootEl) {
   const breadcrumbChips = rootEl.querySelector("[data-abc-breadcrumb-chips]");
   const breadcrumbTrack = rootEl.querySelector("[data-abc-breadcrumb-track]");
   const breadcrumbBus = rootEl.querySelector("[data-abc-breadcrumb-bus]");
+
+  // Edge fade only appears on whichever side actually has more chips
+  // scrolled out of view, not as a static always-on gradient (2026-12
+  // fix — a static fade looked wrong at page load, before there was
+  // anything to scroll to). Also runs on manual swipe/scroll, not just
+  // the auto-scroll in renderBreadcrumb(), so dragging the strip by
+  // hand keeps the fade in sync too.
+  function updateBreadcrumbEdgeFade() {
+    if (!breadcrumbTrack) return;
+    const canLeft = breadcrumbTrack.scrollLeft > 1;
+    const canRight = breadcrumbTrack.scrollLeft + breadcrumbTrack.clientWidth < breadcrumbTrack.scrollWidth - 1;
+    let mask = "none";
+    if (canLeft && canRight) mask = "linear-gradient(to right, transparent 0, black 24px, black calc(100% - 24px), transparent 100%)";
+    else if (canLeft) mask = "linear-gradient(to right, transparent 0, black 24px, black 100%)";
+    else if (canRight) mask = "linear-gradient(to right, black 0, black calc(100% - 24px), transparent 100%)";
+    breadcrumbTrack.style.maskImage = mask;
+    breadcrumbTrack.style.webkitMaskImage = mask;
+  }
+  if (breadcrumbTrack) breadcrumbTrack.addEventListener("scroll", updateBreadcrumbEdgeFade);
   const estimateHighlight = rootEl.querySelector("[data-abc-estimate-highlight]");
   const estimateSide1 = rootEl.querySelector("[data-abc-estimate-side-1]");
   const estimateSide2 = rootEl.querySelector("[data-abc-estimate-side-2]");
@@ -4684,7 +4698,7 @@ function buInitCalculator(rootEl) {
   });
 
   const stationParkingDaysStepper = initStepper(
-    "data-abc-station-parking-days-stepper", 1, () => stationParkingDays, (v) => { stationParkingDays = v; }, 0,
+    "data-abc-station-parking-days-stepper", 1, () => stationParkingDays, (v) => { stationParkingDays = v; }, 1,
     parkRideDaysCap
   );
 
@@ -4732,7 +4746,7 @@ function buInitCalculator(rootEl) {
   });
 
   const rapidStationParkingDaysStepper = initStepper(
-    "data-abc-rapid-station-parking-days-stepper", 1, () => rapidStationParkingDays, (v) => { rapidStationParkingDays = v; }, 0,
+    "data-abc-rapid-station-parking-days-stepper", 1, () => rapidStationParkingDays, (v) => { rapidStationParkingDays = v; }, 1,
     parkRideDaysCap
   );
 
@@ -4772,7 +4786,7 @@ function buInitCalculator(rootEl) {
   });
 
   const ferryParkingDaysStepper = initStepper(
-    "data-abc-ferry-parking-days-stepper", 1, () => ferryParkingDays, (v) => { ferryParkingDays = v; }, 0,
+    "data-abc-ferry-parking-days-stepper", 1, () => ferryParkingDays, (v) => { ferryParkingDays = v; }, 1,
     parkRideDaysCap
   );
 
@@ -4793,9 +4807,9 @@ function buInitCalculator(rootEl) {
    * tripsPerWeek down to BU_CONFIG.driveTripsMax). */
   function clampParkingDaysToTrips() {
     const cap = parkRideDaysCap();
-    if (stationParkingDays > cap) stationParkingDays = Math.max(0, cap);
-    if (rapidStationParkingDays > cap) rapidStationParkingDays = Math.max(0, cap);
-    if (ferryParkingDays > cap) ferryParkingDays = Math.max(0, cap);
+    if (stationParkingDays > cap) stationParkingDays = Math.max(1, cap);
+    if (rapidStationParkingDays > cap) rapidStationParkingDays = Math.max(1, cap);
+    if (ferryParkingDays > cap) ferryParkingDays = Math.max(1, cap);
     // Repaint unconditionally, not just when a value actually got clamped —
     // otherwise each stepper's own `max` attribute (and native spinner/
     // validity state) can go stale when the cap only RISES, since nothing
@@ -5114,6 +5128,7 @@ function buInitCalculator(rootEl) {
           breadcrumbTrack.scrollLeft = Math.max(0, chipLeft - 8);
         }
       }
+      updateBreadcrumbEdgeFade();
     }
 
     // ---- Running estimate: BOTH sides of the comparison, each read
@@ -5603,7 +5618,7 @@ function buInitCalculator(rootEl) {
       tripsPerWeek = v;
       clampParkingDaysToTrips();
       setStepVisible(tripsHint, topMode !== "driving");
-    }, 0,
+    }, 1,
     () => (topMode === "driving" ? BU_CONFIG.driveTripsMax : BU_CONFIG.tripsMax)
   );
 

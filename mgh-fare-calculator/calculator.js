@@ -163,12 +163,13 @@ const MGH_CONFIG = {
     { id: "ferry-hingham-hull", label: "Hingham/Hull Ferry", group: "ferry", oneWayFare: 9.75, monthlyPrice: 319.00, reducedOneWayFare: 4.85, reducedMonthlyPrice: 164.00, parkingRate: 2.00 },
   ],
 
-  // MGH Corporate Bluebikes Membership (2026-12 update): silver tier,
-  // 50% subsidy split between the employee and MGH, landing at $8/month
-  // for the employee ($96/year). Links to bluebikes.com/pricing/
+  // MGH Corporate Bluebikes Membership (2026-12 update): Silver tier,
+  // per Bluebikes' own Group Partner Program pricing table ($101.50/yr
+  // total, split 50/50 between MGH and the employee), landing at
+  // $50.75/year for the employee. Links to bluebikes.com/pricing/
   // corporate-membership for now (the general corporate membership
   // page) until MGH sends a dedicated signup link for this program.
-  bluebikesAnnualPrice: 96.00,
+  bluebikesAnnualPrice: 50.75,
 };
 
 /* 55 Fruit Street's own parking mix: 6 nearby commercial garages with
@@ -620,6 +621,25 @@ function mghInitCalculator(rootEl) {
   const breadcrumbChips = rootEl.querySelector("[data-abc-breadcrumb-chips]");
   const breadcrumbTrack = rootEl.querySelector("[data-abc-breadcrumb-track]");
   const breadcrumbBus = rootEl.querySelector("[data-abc-breadcrumb-bus]");
+
+  // Edge fade only appears on whichever side actually has more chips
+  // scrolled out of view, not as a static always-on gradient (2026-12
+  // fix — a static fade looked wrong at page load, before there was
+  // anything to scroll to). Also runs on manual swipe/scroll, not just
+  // the auto-scroll in renderBreadcrumb(), so dragging the strip by
+  // hand keeps the fade in sync too.
+  function updateBreadcrumbEdgeFade() {
+    if (!breadcrumbTrack) return;
+    const canLeft = breadcrumbTrack.scrollLeft > 1;
+    const canRight = breadcrumbTrack.scrollLeft + breadcrumbTrack.clientWidth < breadcrumbTrack.scrollWidth - 1;
+    let mask = "none";
+    if (canLeft && canRight) mask = "linear-gradient(to right, transparent 0, black 24px, black calc(100% - 24px), transparent 100%)";
+    else if (canLeft) mask = "linear-gradient(to right, transparent 0, black 24px, black 100%)";
+    else if (canRight) mask = "linear-gradient(to right, black 0, black calc(100% - 24px), transparent 100%)";
+    breadcrumbTrack.style.maskImage = mask;
+    breadcrumbTrack.style.webkitMaskImage = mask;
+  }
+  if (breadcrumbTrack) breadcrumbTrack.addEventListener("scroll", updateBreadcrumbEdgeFade);
   const estimateHighlight = rootEl.querySelector("[data-abc-estimate-highlight]");
   const estimateSide1 = rootEl.querySelector("[data-abc-estimate-side-1]");
   const estimateSide2 = rootEl.querySelector("[data-abc-estimate-side-2]");
@@ -934,15 +954,15 @@ function mghInitCalculator(rootEl) {
   });
 
   const stationParkingDaysStepper = initStepper(
-    "data-abc-station-parking-days-stepper", 1, () => stationParkingDays, (v) => { stationParkingDays = v; }, 0,
+    "data-abc-station-parking-days-stepper", 1, () => stationParkingDays, (v) => { stationParkingDays = v; }, 1,
     parkRideDaysCap
   );
   const rapidStationParkingDaysStepper = initStepper(
-    "data-abc-rapid-station-parking-days-stepper", 1, () => rapidStationParkingDays, (v) => { rapidStationParkingDays = v; }, 0,
+    "data-abc-rapid-station-parking-days-stepper", 1, () => rapidStationParkingDays, (v) => { rapidStationParkingDays = v; }, 1,
     parkRideDaysCap
   );
   const ferryParkingDaysStepper = initStepper(
-    "data-abc-ferry-parking-days-stepper", 1, () => ferryParkingDays, (v) => { ferryParkingDays = v; }, 0,
+    "data-abc-ferry-parking-days-stepper", 1, () => ferryParkingDays, (v) => { ferryParkingDays = v; }, 1,
     parkRideDaysCap
   );
 
@@ -957,9 +977,9 @@ function mghInitCalculator(rootEl) {
 
   function clampParkingDaysToTrips() {
     const cap = parkRideDaysCap();
-    if (stationParkingDays > cap) stationParkingDays = Math.max(0, cap);
-    if (rapidStationParkingDays > cap) rapidStationParkingDays = Math.max(0, cap);
-    if (ferryParkingDays > cap) ferryParkingDays = Math.max(0, cap);
+    if (stationParkingDays > cap) stationParkingDays = Math.max(1, cap);
+    if (rapidStationParkingDays > cap) rapidStationParkingDays = Math.max(1, cap);
+    if (ferryParkingDays > cap) ferryParkingDays = Math.max(1, cap);
     if (stationParkingDaysStepper) stationParkingDaysStepper.repaint();
     if (rapidStationParkingDaysStepper) rapidStationParkingDaysStepper.repaint();
     if (ferryParkingDaysStepper) ferryParkingDaysStepper.repaint();
@@ -1157,6 +1177,7 @@ function mghInitCalculator(rootEl) {
           breadcrumbTrack.scrollLeft = Math.max(0, chipLeft - 8);
         }
       }
+      updateBreadcrumbEdgeFade();
     }
 
     const zero = abcFormatCurrencyWhole(0);
@@ -1457,13 +1478,13 @@ function mghInitCalculator(rootEl) {
       tripsPerWeek = v;
       clampParkingDaysToTrips();
       setStepVisible(tripsHint, topMode !== "driving");
-    }, 0,
+    }, 1,
     () => (topMode === "driving" ? MGH_CONFIG.driveTripsMax : MGH_CONFIG.tripsMax)
   );
 
   const distanceStepper = initStepper(
     "data-abc-distance-stepper", 1, () => commuteMiles,
-    (v) => { commuteMiles = v; }, 0, 150
+    (v) => { commuteMiles = v; }, 1, 150
   );
 
   // ---- Fuel price (2026-12): starts at the fallback, upgrades to a
